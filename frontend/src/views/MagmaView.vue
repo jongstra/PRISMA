@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // The MaGMa page: the tab bar, and below it the L1, L2 or L3 sheet, the heatmap, the insights or the summary.
+import { computed } from 'vue';
 import { magmaStore } from '@/stores/magma';
+import { isSheet } from '@/stores/magmaTabs';
 import SheetTabs from '@/components/magma/SheetTabs.vue';
 import UseCaseTable from '@/components/magma/UseCaseTable.vue';
 import Heatmap from '@/components/magma/heatmap/Heatmap.vue';
@@ -8,6 +10,7 @@ import MagmaInsights from '@/components/magma/insights/MagmaInsights.vue';
 import MagmaSummary from '@/components/magma/MagmaSummary.vue';
 
 const magma = magmaStore();
+const sheet = computed(() => (isSheet(magma.activeTab) ? magma.activeTab : null));
 
 // Add the permanent IN and THR use cases (when there are no use cases yet), and update the visibility of the L3 use
 // cases and their parents from the DeTT&CT visibility, which may have changed on the DeTT&CT page.
@@ -18,7 +21,7 @@ magma.updateAllL3UseCasesBasedOnDettectVisibility();
 <template>
   <div class="magma-container">
     <SheetTabs />
-    <UseCaseTable v-if="['L1', 'L2', 'L3'].includes(magma.activeTab)" />
+    <UseCaseTable v-if="sheet" :sheet="sheet" />
     <div v-else class="scroll-container">
       <div v-if="magma.activeTab === 'Heatmap'">
         <Heatmap />

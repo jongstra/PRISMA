@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { childCounts } from '../hierarchy';
+import { childCounts, isChildOf } from '../hierarchy';
 
 const useCase = (uid: string, level: number, id: string, parentIds: string[] = [], domain = 'enterprise-attack') => ({
   uid,
@@ -7,6 +7,16 @@ const useCase = (uid: string, level: number, id: string, parentIds: string[] = [
   level,
   id,
   parentIds,
+});
+
+describe('isChildOf', () => {
+  it('takes a use case on the level below in the same domain that names the other as its parent', () => {
+    const parent = useCase('r', 1, 'DOS-1');
+    expect(isChildOf(useCase('a', 2, 'A', ['DOS-1']), parent)).toBe(true);
+    expect(isChildOf(useCase('b', 3, 'B', ['DOS-1']), parent)).toBe(false); // on the wrong level
+    expect(isChildOf(useCase('c', 2, 'C', ['DOS-1'], 'mobile-attack'), parent)).toBe(false);
+    expect(isChildOf(useCase('d', 2, 'D', ['DOS-2']), parent)).toBe(false);
+  });
 });
 
 describe('childCounts', () => {

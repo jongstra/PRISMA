@@ -4,8 +4,8 @@
 
 import Swal from 'sweetalert2';
 import { nextTick, ref } from 'vue';
-import { magmaStore, type UseCase } from '@/stores/magma';
-import { tacticsStore } from '@/stores/tactics';
+import { magmaStore } from '@/stores/magma';
+import type { UseCase } from '@/domain/magma/useCase';
 import type { SheetGrid } from './sheetGrid';
 import { undoShortcut } from './undoKeys';
 import type { SheetSelection } from './useCellSelection';
@@ -23,7 +23,6 @@ const listIds = (useCases: UseCase[], max = 5) => {
 
 export function useSheetDelete(grid: SheetGrid, selection: SheetSelection, focus: SheetFocus) {
   const magma = magmaStore();
-  const tactics = tacticsStore();
 
   // While the mouse is on a delete button, the rows it would delete are marked: the row of a ×, the selected rows for
   // the button under the selection, or all rows but IN and THR for the button in the header.
@@ -64,32 +63,33 @@ export function useSheetDelete(grid: SheetGrid, selection: SheetSelection, focus
     notifySheetChange(title, children.length > 0 ? lost : undefined);
   };
 
-  /** Deletes all use cases of the sheet but IN and THR, after a question. */
+  /** Deletes all use cases of the sheet but IN and THR, after a question; the use cases on the level below lose their parent. */
   const confirmRemoveUseCaseLevel = () => {
-    if (magma.activeTabUseCases(tactics.domain).length > 0) {
-      // The use cases on the level below are kept, but lose their parent.
-      const deleted = magma.activeTabUseCases(tactics.domain).filter((useCase) => !useCase.permanent);
-      const orphans = new Set(deleted.flatMap((useCase) => magma.getChildUseCases(useCase)));
-      const orphansWarning =
-        orphans.size === 0 ? '' : `\n\n${orphans.size} use case(s) on the level below will lose their parent.`;
-      Swal.fire({
-        title: `You are about to delete all ${magma.activeTab} use cases`,
-        text: `You can undo this (${undoShortcut()}).${orphansWarning}\n\nDo you wish to proceed?`,
-        icon: 'warning',
-        showCancelButton: true,
-        confirmButtonColor: '#d33',
-        cancelButtonColor: 'green',
-        confirmButtonText: `Yes, delete all ${magma.activeTab} use cases`,
-        cancelButtonText: 'No, cancel',
-        reverseButtons: true,
-      }).then((result) => {
-        markForDelete([]);
-        if (result.isConfirmed) {
-          magma.recordStep(`Delete all ${magma.activeTab} use cases`);
-          magma.removeActiveTabUseCases(tactics.domain);
-        }
-      });
+    if (grid.rows.value.length === 0) {
+      return;
     }
+    const sheet = grid.sheet.value;
+    const deleted = grid.rows.value.filter((useCase) => !useCase.permanent);
+    const orphans = new Set(deleted.flatMap((useCase) => magma.getChildUseCases(useCase)));
+    const orphansWarning =
+      orphans.size === 0 ? '' : `\n\n${orphans.size} use case(s) on the level below will lose their parent.`;
+    Swal.fire({
+      title: `You are about to delete all ${sheet} use cases`,
+      text: `You can undo this (${undoShortcut()}).${orphansWarning}\n\nDo you wish to proceed?`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#d33',
+      cancelButtonColor: 'green',
+      confirmButtonText: `Yes, delete all ${sheet} use cases`,
+      cancelButtonText: 'No, cancel',
+      reverseButtons: true,
+    }).then((result) => {
+      markForDelete([]);
+      if (result.isConfirmed) {
+        magma.recordStep(`Delete all ${sheet} use cases`);
+        magma.removeUseCasesByUid(deleted.map((useCase) => useCase.uid));
+      }
+    });
   };
 
   return { markForDelete, markedForDelete, deleteUseCases, confirmRemoveUseCaseLevel };

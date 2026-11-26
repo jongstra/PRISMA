@@ -1,7 +1,7 @@
 // How a cell of a sheet behaves, from the kind of its column (see useCaseColumns.ts): whether it can be changed, its
 // state (the colour of the cell), what it sorts by, its text as shown and copied, and what a cut leaves in it.
 
-import type { UseCase } from '@/stores/magma';
+import { visibilityFromTechnique, type UseCase } from '@/domain/magma/useCase';
 import type { ChildCount } from '@/domain/magma/hierarchy';
 import { impactsTotal } from '@/domain/magma/validation';
 import { isEditable, type UseCaseColumn } from './useCaseColumns';
@@ -28,9 +28,7 @@ export const notApplicable = (useCase: UseCase, column: UseCaseColumn) =>
  * overridden), and the cells of the permanent IN and THR.
  */
 export const isLocked = (useCase: UseCase, column: UseCaseColumn) =>
-  column.kind === 'percentage' && column.fromTechnique
-    ? !!useCase.visibilityFromAttackTechnique && !useCase.visibilityFromAttackTechniqueOverride
-    : !!useCase.permanent;
+  column.kind === 'percentage' && column.fromTechnique ? visibilityFromTechnique(useCase) : !!useCase.permanent;
 
 /** Whether the sheet can change a cell: a change, cut or paste skips the others. */
 export const canChange = (useCase: UseCase, column: UseCaseColumn) =>

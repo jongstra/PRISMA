@@ -3,8 +3,8 @@
 // selected cell goes to all selected cells of the same kind that can be changed.
 
 import { notifyUndoable } from '@/components/common/notify';
-import { magmaStore, type UseCase } from '@/stores/magma';
-import { tacticsStore } from '@/stores/tactics';
+import { magmaStore } from '@/stores/magma';
+import type { UseCase } from '@/domain/magma/useCase';
 import { canChange, type CellValue } from './cellRules';
 import { typedPercentage } from './percentageInput';
 import { undoShortcut } from './undoKeys';
@@ -27,7 +27,6 @@ const listed = (items: string[]) =>
 
 export function useSheetChanges(grid: SheetGrid, selection: SheetSelection) {
   const magma = magmaStore();
-  const tactics = tacticsStore();
 
   // The cells a change in a cell goes to: when the cell is selected, all selected cells of the same kind (see
   // useCaseColumns.ts) that can be changed, otherwise only the cell itself.
@@ -61,15 +60,9 @@ export function useSheetChanges(grid: SheetGrid, selection: SheetSelection) {
     targets.forEach((target) => change(target.useCase, target.column));
   };
 
-  /**
-   * Saves a value in a cell, without an undo step of its own. Turning the override off takes the visibility from the
-   * ATT&CK technique again (by setting the technique again).
-   */
+  /** Saves a value in a cell, without an undo step of its own. */
   const saveValue = (target: UseCase, column: UseCaseColumn, value: CellValue) => {
-    magma.updateUseCase(target.uid, { [column.field]: value }, tactics.domain);
-    if (column.kind === 'switch' && !value) {
-      magma.updateUseCase(target.uid, { attackTechniqueId: target.attackTechniqueId }, tactics.domain);
-    }
+    magma.updateUseCase(target.uid, { [column.field]: value });
   };
 
   /** A value chosen or pasted in a cell: a parent or technique from its search field, or the switch. */

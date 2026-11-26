@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { canChange, cellState, cellText, emptyValue, indexIds, sortValue } from '../cellRules';
-import { USE_CASE_COLUMNS, type SheetLevel } from '../useCaseColumns';
-import type { UseCase } from '@/stores/magma';
+import { USE_CASE_COLUMNS } from '../useCaseColumns';
+import type { SheetLevel } from '@/stores/magmaTabs';
+import type { UseCase } from '@/domain/magma/useCase';
 
 const column = (level: SheetLevel, field: string) => USE_CASE_COLUMNS[level].find((each) => each.field === field)!;
 const domain = 'enterprise-attack';
@@ -14,7 +15,6 @@ const rule: UseCase = {
   level: 3,
   parentIds: ['UC-1'],
   attackTechniqueId: 'T1059',
-  visibilityFromAttackTechnique: true,
   visibilityFromAttackTechniqueOverride: false,
   visibility: '45.00',
   implementation: '70',

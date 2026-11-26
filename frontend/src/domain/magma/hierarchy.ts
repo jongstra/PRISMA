@@ -9,6 +9,10 @@ export interface HierarchyUseCase {
   parentIds?: string[]; // a list, also when a file had one parent as text (see readAsMeant in validation.ts)
 }
 
+/** Whether a use case is a child of another: in the same domain, on the level below, with the other's ID as a parent. */
+export const isChildOf = (child: HierarchyUseCase, parent: HierarchyUseCase) =>
+  child.domain === parent.domain && child.level === parent.level + 1 && (child.parentIds ?? []).includes(parent.id);
+
 /** The number of child use cases, and of their children, of a use case. */
 export interface ChildCount {
   children: number;
@@ -16,7 +20,7 @@ export interface ChildCount {
 }
 
 /**
- * The number of children and grandchildren of each use case, by uid, counted in one pass. A use case that lists a parent
+ * The number of children and grandchildren of each use case (see isChildOf), by uid, counted in one pass. A use case that lists a parent
  * twice counts once, and so does a grandchild under two of its children. When two use cases share an ID, both get the
  * children that name it.
  */

@@ -1,13 +1,16 @@
-// What the parts of a sheet share (UseCaseTable.vue and the use… composables next to it): its rows in the order on the
-// screen, its columns, the column of each field, and the child counts of the use cases; and how a cell is found.
+// What the parts of a sheet share (UseCaseTable.vue and the use… composables next to it): which sheet it is, its rows in
+// the order on the screen, its columns, the column of each field, and the child counts of the use cases; and how a cell
+// is found.
 
 import type { Ref } from 'vue';
-import type { UseCase } from '@/stores/magma';
+import type { UseCase } from '@/domain/magma/useCase';
+import type { SheetLevel } from '@/stores/magmaTabs';
 import type { ChildCounts } from './cellRules';
 import type { Cell } from './cellSelection';
 import type { UseCaseColumn } from './useCaseColumns';
 
 export interface SheetGrid {
+  sheet: Ref<SheetLevel>;
   rows: Ref<UseCase[]>;
   columns: Ref<UseCaseColumn[]>;
   columnOf: Ref<Map<string, UseCaseColumn>>; // a selection and the cells name their columns by field

@@ -6,5 +6,5 @@ Calculations and checks without user interface, so they can be tested on their o
 |---|---|
 | [`__tests__/`](__tests__/) | Tests for the domain list |
 | [`attack/`](attack/) | Reading DeTT&CT files (`dettect.ts`), links to the ATT&CK website (`links.ts`) and visibility per technique (`visibility.ts`) |
-| [`magma/`](magma/) | MaGMa scores and risk (`calculations.ts`), means and counts per data source (`dataSources.ts`), heatmap values (`heatmap.ts`), Summary tab numbers (`summary.ts`), rules per technique (`techniques.ts`), import checks (`validation.ts`) |
+| [`magma/`](magma/) | MaGMa scores and risk (`calculations.ts`), means and counts per data source (`dataSources.ts`), heatmap values (`heatmap.ts`), child counts (`hierarchy.ts`), lettered IDs for a selection (`letteredIds.ts`), Summary tab numbers (`summary.ts`), rules per technique (`techniques.ts`), the use case and whether its visibility comes from its technique (`useCase.ts`), import checks (`validation.ts`) |
 | [`domains.ts`](domains.ts) | The supported ATT&CK domains and their names in the app (Enterprise, Mobile, ICS) |

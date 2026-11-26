@@ -11,7 +11,7 @@ const magma = magmaStore();
 
 // The L3 use cases, the most improvement potential first.
 const useCases = computed(() =>
-  magma.L3UseCases(store.domain).sort((a, b) => (b.potential ?? 100) - (a.potential ?? 100)),
+  magma.useCasesOnLevel(3, store.domain).sort((a, b) => (b.potential ?? 100) - (a.potential ?? 100)),
 );
 
 // The 15 L3 use cases with the most improvement potential.

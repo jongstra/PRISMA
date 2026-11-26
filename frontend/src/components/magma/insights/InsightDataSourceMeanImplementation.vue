@@ -9,7 +9,7 @@ import { meanPerDataSource } from '@/domain/magma/dataSources';
 const store = tacticsStore();
 const magma = magmaStore();
 
-const means = computed(() => meanPerDataSource(magma.L3UseCases(store.domain), 'implementation'));
+const means = computed(() => meanPerDataSource(magma.useCasesOnLevel(3, store.domain), 'implementation'));
 
 // One bar per data source, the 15 with the lowest mean, with the mean and the number of use cases.
 const rows = computed(() =>

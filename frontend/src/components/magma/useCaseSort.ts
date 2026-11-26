@@ -1,13 +1,7 @@
 // Sorting the rows of the L1, L2 and L3 sheets by one column. Sorting only changes the order on the screen; the use cases,
 // and so the saved file, keep their own order.
 
-export type SortDirection = 'ascending' | 'descending';
-
-/** The column a sheet is sorted by, and in which direction. */
-export interface SheetSort {
-  field: string;
-  direction: SortDirection;
-}
+import type { SheetSort } from '@/stores/magmaTabs';
 
 /** A value to sort by: a number (also as text, such as '45.00'), text, a switch, or nothing. */
 export type SortValue = number | string | boolean | null | undefined;

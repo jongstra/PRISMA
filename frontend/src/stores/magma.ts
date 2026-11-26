@@ -1,5 +1,4 @@
 import { defineStore } from 'pinia';
-import type { SheetSort } from '@/components/magma/useCaseSort';
 import {
   emptyHistory,
   endGroup,
@@ -14,6 +13,14 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import { tacticsStore } from '@/stores/tactics';
 import { recalculateUseCases } from '@/domain/magma/calculations';
+import { isChildOf } from '@/domain/magma/hierarchy';
+import {
+  hasTechnique,
+  visibilityFromTechnique,
+  type ImportResult,
+  type UseCase,
+  type UseCaseFromFile,
+} from '@/domain/magma/useCase';
 import {
   findMultipleParents,
   findParentCycles,
@@ -27,46 +34,7 @@ import {
 } from '@/domain/magma/validation';
 import { exportNumber, magmaFileDomains } from '@/io/magmaFile';
 import { SUPPORTED_DOMAINS } from '@/domain/domains';
-
-// A percentage (0-100) of a use case. What is typed in the sheet stays text (such as '45', or '' for an empty field), and
-// a visibility from the DeTT&CT file is stored as text with two decimals ('45.00'); the calculations use Number().
-export type Percentage = number | string | null;
-
-export interface UseCase {
-  domain: string;
-  id: string;
-  uid: string;
-  name: string;
-  description: string;
-  level: number;
-  parentIds?: Array<string>;
-  attackTechniqueId?: string;
-  dataSource?: string; // Self-defined data source by user.
-  visibilityFromAttackTechnique?: boolean;
-  visibilityFromAttackTechniqueOverride?: boolean;
-  visibility?: Percentage;
-  implementation?: Percentage;
-  effectiveness?: Percentage;
-  weight?: number | null;
-  potential?: number | null;
-  permanent?: boolean;
-  inImpact?: Percentage;
-  thrImpact?: Percentage;
-  outImpact?: Percentage;
-  risk?: number;
-}
-
-// A use case as it is read from a MaGMa file: each field can be missing or have the wrong type, until addExistingUseCase
-// checks it.
-export type UseCaseFromFile = Partial<Record<keyof UseCase, unknown>>;
-
-// The result of adding use cases from a file: how many were added, why the others were not, and warnings about the
-// added ones (see importSummary in io/magmaFile.ts).
-export interface ImportResult {
-  imported: number;
-  failed: string[];
-  warnings: string[];
-}
+import type { MagmaTab, SheetLevel, SheetSort } from './magmaTabs';
 
 // The fields that can be changed in the sheets.
 type UpdatedFields = Partial<
@@ -98,13 +66,22 @@ const PERCENTAGE_FIELDS = [
   'outImpact',
 ] as const;
 
-// A visibility from the DeTT&CT file, as text with two decimals (none counts as 0).
-const formatPercentage = (percentage: number | null) => Number(percentage).toFixed(2);
+// Takes the visibility of a use case from its ATT&CK technique when it comes from there (see visibilityFromTechnique):
+// the technique's visibility in the loaded DeTT&CT file, as text with two decimals (none counts as 0).
+function takeTechniqueVisibility(useCase: UseCase) {
+  if (visibilityFromTechnique(useCase)) {
+    const percentage = tacticsStore().getDomainTechniqueVisibilityPercentageById(
+      useCase.attackTechniqueId,
+      useCase.domain,
+    );
+    useCase.visibility = Number(percentage).toFixed(2);
+  }
+}
 
 export const magmaStore = defineStore('magma', {
   state: () => ({
     useCases: [] as UseCase[],
-    activeTab: 'L1',
+    activeTab: 'L1' as MagmaTab,
     heatmapVisibility: true,
     heatmapImplementation: true,
     heatmapEffectiveness: true,
@@ -112,7 +89,7 @@ export const magmaStore = defineStore('magma', {
     heatmapSearchQuery: '' as string,
     heatmapOnlyWithUseCases: false, // the heatmap only shows the techniques with L3 use cases
     savedUseCases: '[]', // what the user had entered at the last load or save, see hasUnsavedChanges
-    sheetSorts: {} as Partial<Record<string, SheetSort | null>>, // the column each sheet (L1, L2, L3) is sorted by
+    sheetSorts: {} as Partial<Record<SheetLevel, SheetSort | null>>, // the column each sheet is sorted by
     history: emptyHistory<string>(), // the undo history: copies of the use cases (as JSON) from before each change
   }),
 
@@ -129,59 +106,26 @@ export const magmaStore = defineStore('magma', {
       return (uid: string, domain?: string) =>
         state.useCases.find((useCase) => useCase['uid'] === uid && (!domain || useCase.domain === domain));
     },
-    L1UseCases(state) {
-      return (domain?: string) =>
-        state.useCases.filter((useCase) => useCase['level'] === 1 && (!domain || useCase.domain === domain));
+    // The use cases on a level (1, 2 or 3), in a domain or in all domains.
+    useCasesOnLevel(state) {
+      return (level: number, domain?: string) =>
+        state.useCases.filter((useCase) => useCase.level === level && (!domain || useCase.domain === domain));
     },
-    L2UseCases(state) {
-      return (domain?: string) =>
-        state.useCases.filter((useCase) => useCase['level'] === 2 && (!domain || useCase.domain === domain));
-    },
-    L3UseCases(state) {
-      return (domain?: string) =>
-        state.useCases.filter((useCase) => useCase['level'] === 3 && (!domain || useCase.domain === domain));
-    },
-    activeTabUseCases(state) {
-      return (domain?: string) => {
-        if (state.activeTab === 'L1') {
-          return this.L1UseCases(domain);
-        }
-        if (state.activeTab === 'L2') {
-          return this.L2UseCases(domain);
-        }
-        if (state.activeTab === 'L3') {
-          return this.L3UseCases(domain);
-        }
-        return []; // Default case
-      };
-    },
+    // In the order of the domains, then by ID with the numbers in it in order (L3-2 before L3-10), the same on every
+    // computer (English rules).
     domainSortedUseCases(state) {
-      const domainOrder: Record<string, number> = {
-        'enterprise-attack': 1,
-        'mobile-attack': 2,
-        'ics-attack': 3,
-      };
-
-      // By ID with the numbers in it in order (L3-2 before L3-10), the same on every computer (English rules).
-      return state.useCases.slice().sort((a, b) => {
-        return domainOrder[a.domain] - domainOrder[b.domain] || a.id.localeCompare(b.id, 'en', { numeric: true });
-      });
+      const order = (useCase: UseCase) => SUPPORTED_DOMAINS.indexOf(useCase.domain);
+      return state.useCases
+        .slice()
+        .sort((a, b) => order(a) - order(b) || a.id.localeCompare(b.id, 'en', { numeric: true }));
     },
     getAllIds(state) {
       return (domain?: string) =>
         state.useCases.filter((useCase) => !domain || useCase.domain === domain).map((useCase) => useCase['id']);
     },
+    // The children of a use case (see isChildOf in domain/magma/hierarchy.ts).
     getChildUseCases(state) {
-      return (useCase: UseCase) => {
-        const childUseCases = state.useCases.filter(
-          (childUseCase) =>
-            Array.isArray(childUseCase['parentIds']) &&
-            childUseCase['parentIds'].includes(useCase.id) &&
-            childUseCase.domain === useCase.domain &&
-            childUseCase.level === useCase.level + 1,
-        );
-        return childUseCases;
-      };
+      return (useCase: UseCase) => state.useCases.filter((child) => isChildOf(child, useCase));
     },
     // The use cases in a domain that name an ID as their parent, whatever their level: a rename moves them all along,
     // also one on the wrong level (which does not count for that parent, see getChildUseCases).
@@ -211,47 +155,29 @@ export const magmaStore = defineStore('magma', {
   },
 
   actions: {
-    addNewUseCase(level: number = 0, domain: string) {
-      // Filter existing use cases to find those that match the specified level
-      const filteredUseCases = this.useCases.filter(
-        (useCase) => useCase['level'] === level && (!domain || useCase.domain === domain),
-      );
-
-      // Extract numeric suffixes from the IDs of these use cases
+    // Adds an empty use case on a level of a domain, with the next free number on that level as its ID (L3-7).
+    addNewUseCase(level: number, domain: string) {
       let maxSuffix = 0;
-      for (const useCase of filteredUseCases) {
-        const suffixPart = useCase['id'].split('-')[1];
-        if (suffixPart) {
-          const suffix = parseInt(suffixPart);
-          if (!isNaN(suffix)) {
-            maxSuffix = Math.max(maxSuffix, suffix);
-          }
+      for (const useCase of this.useCasesOnLevel(level, domain)) {
+        const suffix = parseInt(useCase.id.split('-')[1] ?? '');
+        if (!isNaN(suffix)) {
+          maxSuffix = Math.max(maxSuffix, suffix);
         }
       }
-
-      // Increment the highest numeric suffix to generate a new unique ID
-      const newSuffix = maxSuffix + 1;
-
-      // Generate the new use case ID.
-      const uid = uuidv4();
-
-      // Create new UseCase object.
       const useCase: UseCase = {
-        domain: domain,
+        domain,
         level,
-        id: `L${level}-${newSuffix.toString()}`,
-        // parentIds: ['none'],
+        id: `L${level}-${maxSuffix + 1}`,
         name: '',
         description: '',
         attackTechniqueId: 'none',
-        visibilityFromAttackTechnique: false,
         visibilityFromAttackTechniqueOverride: false,
         visibility: null,
         implementation: null,
         effectiveness: null,
         weight: 0,
         potential: 100,
-        uid: uid,
+        uid: uuidv4(),
       };
 
       // Default IN/THR/OUT impacts of 100/0/0, which add up to 100% (so the cells do not turn red). Only for level 1 use cases.
@@ -270,9 +196,10 @@ export const magmaStore = defineStore('magma', {
       const tactics = tacticsStore();
 
       // Check that the domain is set to a valid value.
-      if (!['enterprise-attack', 'mobile-attack', 'ics-attack'].includes(useCase.domain)) {
+      if (!SUPPORTED_DOMAINS.includes(useCase.domain)) {
+        const domains = SUPPORTED_DOMAINS.map((domain) => `'${domain}'`).join(', ');
         throw new Error(
-          `Use case domain "${useCase.domain}" is not supported. Please use one of: 'enterprise-attack', 'mobile-attack', 'ics-attack'. Use case: ${JSON.stringify(useCase)}`,
+          `Use case domain "${useCase.domain}" is not supported. Please use one of: ${domains}. Use case: ${JSON.stringify(useCase)}`,
         );
       }
 
@@ -328,45 +255,26 @@ export const magmaStore = defineStore('magma', {
         );
       }
 
-      // If an attackTechnique is set, check that it exists and is valid.
-      if (useCase.attackTechniqueId && useCase.attackTechniqueId !== 'none') {
-        if (!tactics.domainTechniqueByIdMap(useCase.domain).hasOwnProperty(useCase.attackTechniqueId)) {
-          throw new Error(
-            `Use case attackTechniqueId "${useCase.attackTechniqueId}" does not exist in the specified domain. Use case: ${JSON.stringify(useCase)}`,
-          );
-        } else {
-          // If the useCase.attackTechniqueId is valid, update the use case visibility based on the visibility of the attack technique.
-          // Handle a possible visibility override.
-          if (!useCase.visibilityFromAttackTechniqueOverride) {
-            useCase.visibility = formatPercentage(
-              tactics.getDomainTechniqueVisibilityPercentageById(useCase.attackTechniqueId, useCase.domain),
-            );
-            useCase.visibilityFromAttackTechnique = true;
-          } else {
-            useCase.visibilityFromAttackTechnique = false;
-          }
-        }
+      // A technique must exist in the domain. Without one, it is 'none'.
+      if (
+        hasTechnique(useCase) &&
+        !tactics.domainTechniqueByIdMap(useCase.domain).hasOwnProperty(useCase.attackTechniqueId)
+      ) {
+        throw new Error(
+          `Use case attackTechniqueId "${useCase.attackTechniqueId}" does not exist in the specified domain. Use case: ${JSON.stringify(useCase)}`,
+        );
       }
+      useCase.attackTechniqueId ||= 'none';
+      takeTechniqueVisibility(useCase);
 
-      // If no attackTechnique is set, use the default value 'none'.
-      if (!useCase.attackTechniqueId) {
-        useCase.attackTechniqueId = 'none';
-        useCase.visibilityFromAttackTechnique = false;
-      }
-
-      // Add a unique ID and some organizational parameters to the use case, and add it to the store.
+      // Add a unique ID (uid) to the use case, and add it to the store.
       useCase.uid = uuidv4();
-      useCase.domain = useCase.domain;
       this.useCases.push(useCase);
 
       // Recalculate the derived values (an import recalculates once, after adding all use cases).
       if (recalculate) {
         this.recalculateAll();
       }
-    },
-
-    removeUseCaseByUid(uid: string) {
-      this.removeUseCasesByUid([uid]);
     },
 
     // Removes the use cases, and recalculates the values that depended on them once, also for a whole sheet. Their
@@ -465,15 +373,6 @@ export const magmaStore = defineStore('magma', {
       return null;
     },
 
-    // Removes the use cases of the open sheet, apart from the permanent IN and THR.
-    removeActiveTabUseCases(domain?: string) {
-      this.removeUseCasesByUid(
-        this.activeTabUseCases(domain)
-          .filter((useCase) => !useCase.permanent)
-          .map((useCase) => useCase.uid),
-      );
-    },
-
     // Recalculate the derived values (weight, potential, L1/L2 averages and L1 risks) of all use cases in all domains,
     // children before parents (see domain/magma/calculations.ts). Recalculating everything after each change ensures
     // that no dependent value can stay outdated, for example a business risk after a change under cumulative IN.
@@ -481,53 +380,24 @@ export const magmaStore = defineStore('magma', {
       recalculateUseCases(this.useCases);
     },
 
-    updateUseCase(uid: string, updatedFields: UpdatedFields, domain?: string) {
-      const tactics = tacticsStore();
-      const useCase = this.getUseCaseByUid(uid, domain);
-
+    // Changes fields of a use case. A new technique, or Override turned off, takes the visibility from the technique (see
+    // takeTechniqueVisibility). Everything is recalculated; this also covers the old and new parents when the parents
+    // changed.
+    updateUseCase(uid: string, updatedFields: UpdatedFields) {
+      const useCase = this.getUseCaseByUid(uid);
       if (useCase) {
-        // If the attackTechniqueId field was updated, do the following.
-        if (updatedFields.attackTechniqueId) {
-          // Set visibility based on the visibility ratio of the selected ATT&CK technique (if one is selected).
-          if (updatedFields.attackTechniqueId === 'none') {
-            useCase.visibilityFromAttackTechnique = false;
-          } else {
-            if (!useCase.visibilityFromAttackTechniqueOverride) {
-              const attackTechniqueId = updatedFields.attackTechniqueId;
-              useCase.visibility = formatPercentage(
-                tactics.getDomainTechniqueVisibilityPercentageById(attackTechniqueId, domain ?? useCase.domain),
-              );
-            }
-            useCase.visibilityFromAttackTechnique = true;
-          }
-        }
-
-        // Update the use case.
         Object.assign(useCase, updatedFields);
-
-        if (domain) {
-          useCase.domain = domain;
+        if ('attackTechniqueId' in updatedFields || 'visibilityFromAttackTechniqueOverride' in updatedFields) {
+          takeTechniqueVisibility(useCase);
         }
-
-        // Recalculate the derived values; this also covers the old and new parents when the parents were changed.
         this.recalculateAll();
       }
     },
 
-    // Update the L3 use cases visibility based on the dettect visibility value, and update the depending weight/potential values. Also update any parent use cases.
+    // Takes the visibility of the L3 use cases from their techniques again, after another DeTT&CT file was loaded (see
+    // takeTechniqueVisibility), and recalculates.
     updateAllL3UseCasesBasedOnDettectVisibility() {
-      const tactics = tacticsStore();
-      this.L3UseCases().forEach((useCase) => {
-        if (
-          useCase.visibilityFromAttackTechnique === true &&
-          useCase.visibilityFromAttackTechniqueOverride === false &&
-          useCase.attackTechniqueId
-        ) {
-          useCase.visibility = formatPercentage(
-            tactics.getDomainTechniqueVisibilityPercentageById(useCase.attackTechniqueId, useCase.domain),
-          );
-        }
-      });
+      this.useCasesOnLevel(3).forEach(takeTechniqueVisibility);
       this.recalculateAll();
     },
 
@@ -598,9 +468,7 @@ export const magmaStore = defineStore('magma', {
         this.domainSortedUseCases
           .filter((useCase) => !useCase.permanent)
           .map((useCase) => {
-            const visibilityEntered =
-              useCase.level === 3 &&
-              (!useCase.visibilityFromAttackTechnique || useCase.visibilityFromAttackTechniqueOverride);
+            const visibilityEntered = useCase.level === 3 && !visibilityFromTechnique(useCase);
             return {
               domain: useCase.domain,
               level: useCase.level,

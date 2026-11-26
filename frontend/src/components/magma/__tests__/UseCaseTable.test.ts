@@ -3,7 +3,8 @@ import { mount } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
 import fs from 'node:fs';
 import { tacticsStore } from '@/stores/tactics';
-import { magmaStore, type UseCase } from '@/stores/magma';
+import { magmaStore } from '@/stores/magma';
+import type { UseCase } from '@/domain/magma/useCase';
 import Swal from 'sweetalert2';
 import UseCaseTable from '../UseCaseTable.vue';
 
@@ -23,7 +24,11 @@ async function showTable(level: 'L1' | 'L2' | 'L3', attach = false) {
   magma.initializeDefaultUseCases();
   magma.addNewUseCase(Number(level[1]), domain);
   magma.activeTab = level;
-  const table = mount(UseCaseTable, { global: { plugins: [pinia] }, attachTo: attach ? document.body : undefined });
+  const table = mount(UseCaseTable, {
+    props: { sheet: level },
+    global: { plugins: [pinia] },
+    attachTo: attach ? document.body : undefined,
+  });
   const headers = () =>
     table
       .findAll('thead th')
@@ -105,11 +110,11 @@ describe('UseCaseTable', () => {
     expect(cell(2, 'ID').find('textarea').attributes('disabled')).toBeUndefined();
     expect(cell(2, 'Visibility').find('.uneditable').exists()).toBe(true); // calculated from the levels below
 
-    const useCase = magma.L1UseCases(domain).at(-1)!;
-    magma.updateUseCase(useCase.uid, { inImpact: 50, thrImpact: 20, outImpact: 30 } as never, domain);
+    const useCase = magma.useCasesOnLevel(1, domain).at(-1)!;
+    magma.updateUseCase(useCase.uid, { inImpact: 50, thrImpact: 20, outImpact: 30 } as never);
     await table.vm.$nextTick();
     expect(cell(2, 'IN Impact').classes()).toContain('normal');
-    magma.updateUseCase(useCase.uid, { outImpact: 40 } as never, domain);
+    magma.updateUseCase(useCase.uid, { outImpact: 40 } as never);
     await table.vm.$nextTick();
     expect(cell(2, 'IN Impact').classes()).toContain('needs-attention'); // light red, see the styles
   });
@@ -119,7 +124,7 @@ describe('UseCaseTable', () => {
     magma.addNewUseCase(1, domain);
     await table.vm.$nextTick();
     const idState = (row: number) => cell(row, 'ID').classes().includes('needs-attention');
-    const [first, second] = magma.L1UseCases(domain).slice(-2) as [UseCase, UseCase];
+    const [first, second] = magma.useCasesOnLevel(1, domain).slice(-2) as [UseCase, UseCase];
     expect([idState(2), idState(3)]).toEqual([false, false]);
     second.id = first.id;
     await table.vm.$nextTick();
@@ -142,11 +147,11 @@ describe('UseCaseTable', () => {
     const { table, magma, cell } = await showTable('L3');
     const visibility = () => cell(0, 'Visibility').find('input').attributes('disabled');
     expect(visibility()).toBeUndefined();
-    const useCase = magma.L3UseCases(domain)[0];
-    magma.updateUseCase(useCase.uid, { attackTechniqueId: 'T1059' }, domain);
+    const useCase = magma.useCasesOnLevel(3, domain)[0];
+    magma.updateUseCase(useCase.uid, { attackTechniqueId: 'T1059' });
     await table.vm.$nextTick();
     expect(visibility()).toBeDefined();
-    magma.updateUseCase(useCase.uid, { visibilityFromAttackTechniqueOverride: true }, domain);
+    magma.updateUseCase(useCase.uid, { visibilityFromAttackTechniqueOverride: true });
     await table.vm.$nextTick();
     expect(visibility()).toBeUndefined();
   });
@@ -158,7 +163,7 @@ describe('UseCaseTable', () => {
     await field().find('.current').trigger('click');
     await field().find('input').setValue('1566.001');
     await field().find('input').trigger('keydown', { key: 'Enter' });
-    expect(magma.L3UseCases(domain)[0].attackTechniqueId).toBe('T1566.001');
+    expect(magma.useCasesOnLevel(3, domain)[0].attackTechniqueId).toBe('T1566.001');
     expect(field().find('.current').text()).toBe('T1566.001 Phishing: Spearphishing Attachment');
     expect(cell(0, 'Visibility').find('input').attributes('disabled')).toBeDefined(); // it comes from the technique now
   });
@@ -171,24 +176,24 @@ describe('UseCaseTable', () => {
     await field().find('.current').trigger('click');
     await field().find('input').setValue('THR');
     await field().find('input').trigger('keydown', { key: 'Enter' });
-    expect(magma.L2UseCases(domain)[0].parentIds).toEqual(['THR']);
+    expect(magma.useCasesOnLevel(2, domain)[0].parentIds).toEqual(['THR']);
     expect(field().find('.current').text()).toBe('THR Cumulative THROUGH risk');
     expect(field().classes()).toContain('normal');
     await field().find('.clear').trigger('click');
-    expect(magma.L2UseCases(domain)[0].parentIds).toEqual(['none']);
+    expect(magma.useCasesOnLevel(2, domain)[0].parentIds).toEqual(['none']);
   });
 
   it('marks a parent on the wrong level red, like a missing one', async () => {
     const { table, magma, cell } = await showTable('L3');
     magma.addNewUseCase(2, domain);
-    const rule = magma.L3UseCases(domain)[0]!;
+    const rule = magma.useCasesOnLevel(3, domain)[0]!;
     const needsAttention = async (parentIds: string[]) => {
       rule.parentIds = parentIds;
       await table.vm.$nextTick();
       return cell(0, 'Parent Use Case').classes().includes('needs-attention');
     };
     expect(await needsAttention(['IN'])).toBe(true); // an L1 use case
-    expect(await needsAttention([magma.L2UseCases(domain)[0]!.id])).toBe(false);
+    expect(await needsAttention([magma.useCasesOnLevel(2, domain)[0]!.id])).toBe(false);
     expect(await needsAttention([])).toBe(true);
   });
 
@@ -209,15 +214,15 @@ describe('UseCaseTable', () => {
 
   it('switches the override with the switch in its cell', async () => {
     const { magma, cell } = await showTable('L3');
-    const useCase = magma.L3UseCases(domain)[0];
-    magma.updateUseCase(useCase.uid, { attackTechniqueId: 'T1059' }, domain);
+    const useCase = magma.useCasesOnLevel(3, domain)[0];
+    magma.updateUseCase(useCase.uid, { attackTechniqueId: 'T1059' });
     const toggle = () => cell(0, 'Override').find('.override-toggle input');
     expect((toggle().element as HTMLInputElement).checked).toBe(false);
     await toggle().setValue(true);
-    expect(magma.L3UseCases(domain)[0].visibilityFromAttackTechniqueOverride).toBe(true);
+    expect(magma.useCasesOnLevel(3, domain)[0].visibilityFromAttackTechniqueOverride).toBe(true);
     expect(cell(0, 'Visibility').find('input').attributes('disabled')).toBeUndefined();
     await toggle().setValue(false);
-    expect(magma.L3UseCases(domain)[0].visibilityFromAttackTechniqueOverride).toBe(false);
+    expect(magma.useCasesOnLevel(3, domain)[0].visibilityFromAttackTechniqueOverride).toBe(false);
     expect(cell(0, 'Visibility').find('input').attributes('disabled')).toBeDefined();
   });
 
@@ -225,7 +230,7 @@ describe('UseCaseTable', () => {
     const { table, magma } = await showTable('L2');
     magma.addNewUseCase(2, domain);
     await table.vm.$nextTick();
-    const [first, second] = magma.L2UseCases(domain);
+    const [first, second] = magma.useCasesOnLevel(2, domain);
     const rowOf = (id: string) =>
       table
         .findAll('tbody tr')
@@ -233,7 +238,7 @@ describe('UseCaseTable', () => {
           (row) => row.find('textarea').exists() && (row.find('textarea').element as HTMLTextAreaElement).value === id,
         )?.element;
     const secondRow = rowOf(second.id);
-    magma.removeUseCaseByUid(first.uid);
+    magma.removeUseCasesByUid([first.uid]);
     await table.vm.$nextTick();
     expect(rowOf(second.id)).toBe(secondRow);
   });
@@ -253,7 +258,7 @@ describe('UseCaseTable', () => {
     await cell(0, 'Use Case Name').find('textarea').setValue('Pasted\nname');
     await cell(0, 'Data Source').find('textarea').setValue('Windows\r\nevents');
     await cell(0, 'Description').find('textarea').setValue('First line\nSecond line');
-    const useCase = magma.L3UseCases(domain)[0];
+    const useCase = magma.useCasesOnLevel(3, domain)[0];
     expect([useCase.name, useCase.dataSource, useCase.description]).toEqual([
       'Pasted name',
       'Windows events',
@@ -263,7 +268,7 @@ describe('UseCaseTable', () => {
 
   it('renames a use case when its ID field is left, and refuses a space in the ID', async () => {
     const { cell, magma } = await showTable('L2');
-    const uid = magma.L2UseCases(domain)[0].uid;
+    const uid = magma.useCasesOnLevel(2, domain)[0].uid;
     const id = () => cell(0, 'ID').find('textarea');
     await id().setValue('NEW-1');
     await id().trigger('change');
@@ -276,7 +281,7 @@ describe('UseCaseTable', () => {
 
   it('adds one, 5 or 10 empty use cases with the add buttons below the sheet, each as one undo step', async () => {
     const { table, magma } = await showTable('L2'); // one L2 use case: L2-1
-    const ids = () => magma.L2UseCases(domain).map((useCase) => useCase.id);
+    const ids = () => magma.useCasesOnLevel(2, domain).map((useCase) => useCase.id);
     const button = (text: string) => table.findAll('.add-row button').find((found) => found.text() === text)!;
     await button('+ Add use case').trigger('click');
     expect(ids()).toEqual(['L2-1', 'L2-2']);
@@ -299,10 +304,10 @@ describe('UseCaseTable', () => {
     const { table, magma, headers } = await showTable('L2');
     magma.addNewUseCase(2, domain);
     magma.addNewUseCase(2, domain);
-    const [first, second, third] = magma.L2UseCases(domain);
-    magma.updateUseCase(first!.uid, { name: 'beta' }, domain);
-    magma.updateUseCase(second!.uid, { name: 'Alpha' }, domain);
-    magma.updateUseCase(third!.uid, { name: 'gamma' }, domain);
+    const [first, second, third] = magma.useCasesOnLevel(2, domain);
+    magma.updateUseCase(first!.uid, { name: 'beta' });
+    magma.updateUseCase(second!.uid, { name: 'Alpha' });
+    magma.updateUseCase(third!.uid, { name: 'gamma' });
     await table.vm.$nextTick();
     const names = () =>
       table.findAll('tbody tr').flatMap((row) => {
@@ -323,7 +328,7 @@ describe('UseCaseTable', () => {
     await header().trigger('click');
     expect(names()).toEqual(['beta', 'Alpha', 'gamma']);
     expect(header().attributes('aria-sort')).toBe('none');
-    expect(magma.L2UseCases(domain).map((useCase) => useCase.name)).toEqual(['beta', 'Alpha', 'gamma']); // the file order
+    expect(magma.useCasesOnLevel(2, domain).map((useCase) => useCase.name)).toEqual(['beta', 'Alpha', 'gamma']); // the file order
   });
 
   it('keeps IN and THR on top of a sorted L1 sheet', async () => {
@@ -342,9 +347,9 @@ describe('UseCaseTable', () => {
   it('keeps a row in its place while it is being edited, and sorts it when it is left', async () => {
     const { table, magma, headers } = await showTable('L2');
     magma.addNewUseCase(2, domain);
-    const [first, second] = magma.L2UseCases(domain);
-    magma.updateUseCase(first!.uid, { name: 'a' }, domain);
-    magma.updateUseCase(second!.uid, { name: 'b' }, domain);
+    const [first, second] = magma.useCasesOnLevel(2, domain);
+    magma.updateUseCase(first!.uid, { name: 'a' });
+    magma.updateUseCase(second!.uid, { name: 'b' });
     await table.vm.$nextTick();
     await table
       .findAll('thead th')
@@ -354,7 +359,7 @@ describe('UseCaseTable', () => {
     const nameOf = (row: typeof rows extends () => (infer R)[] ? R : never) =>
       (row.findAll('textarea').at(1)!.element as HTMLTextAreaElement).value;
     await rows()[0]!.trigger('focusin');
-    magma.updateUseCase(first!.uid, { name: 'c' }, domain);
+    magma.updateUseCase(first!.uid, { name: 'c' });
     await table.vm.$nextTick();
     expect(rows().map(nameOf)).toEqual(['c', 'b']); // still on top while editing
     await rows()[0]!.trigger('focusout');
@@ -370,13 +375,13 @@ describe('UseCaseTable', () => {
 
   it('shows percentages with a decimal point in every browser language, and accepts a typed decimal comma', async () => {
     const { magma, cell } = await showTable('L3');
-    const useCase = magma.L3UseCases(domain)[0]!;
+    const useCase = magma.useCasesOnLevel(3, domain)[0]!;
     const implementation = () => cell(0, 'Implementation').find('input');
     expect(implementation().attributes('type')).toBe('text'); // a number field shows the browser's language, e.g. 0,00
     expect(implementation().attributes('inputmode')).toBe('decimal');
     await implementation().setValue('45,5');
     expect((implementation().element as HTMLInputElement).value).toBe('45.5');
-    expect(magma.L3UseCases(domain)[0]!.implementation).toBe('45.5');
+    expect(magma.useCasesOnLevel(3, domain)[0]!.implementation).toBe('45.5');
     await implementation().setValue('120');
     expect(magma.useCases.find((u) => u.uid === useCase.uid)!.implementation).toBe('100');
   });
@@ -400,19 +405,19 @@ describe('UseCaseTable', () => {
     const { magma, cell } = await showTable('L3');
     const name = () => cell(0, 'Use Case Name').find('textarea');
     const before = (name().element as HTMLTextAreaElement).value;
-    const id = magma.L3UseCases(domain)[0]!.id;
+    const id = magma.useCasesOnLevel(3, domain)[0]!.id;
     await name().setValue('A');
     await name().setValue('AB');
     expect(magma.undoDescription).toBe(`Use Case Name of ${id}`);
     magma.undo();
-    expect(magma.L3UseCases(domain)[0]!.name).toBe(before);
+    expect(magma.useCasesOnLevel(3, domain)[0]!.name).toBe(before);
     expect(magma.undoDescription).toBeNull();
   });
 
   it('deletes a use case straight away, with a message that names it and can undo it', async () => {
     const { magma, table } = await showTable('L3');
-    const count = magma.L3UseCases(domain).length;
-    const id = magma.L3UseCases(domain)[0]!.id;
+    const count = magma.useCasesOnLevel(3, domain).length;
+    const id = magma.useCasesOnLevel(3, domain)[0]!.id;
     let clickUndo = () => {};
     vi.mocked(Swal.fire).mockReturnValueOnce(
       new Promise(
@@ -420,7 +425,7 @@ describe('UseCaseTable', () => {
       ),
     );
     await table.find('tbody .remove-button').trigger('click');
-    expect(magma.L3UseCases(domain)).toHaveLength(count - 1);
+    expect(magma.useCasesOnLevel(3, domain)).toHaveLength(count - 1);
     expect(Swal.fire).toHaveBeenLastCalledWith(
       expect.objectContaining({
         toast: true,
@@ -430,14 +435,14 @@ describe('UseCaseTable', () => {
     );
     clickUndo();
     await new Promise((resolve) => setTimeout(resolve));
-    expect(magma.L3UseCases(domain)).toHaveLength(count);
+    expect(magma.useCasesOnLevel(3, domain)).toHaveLength(count);
   });
 
   it('names the child use cases that lose their parent in the message', async () => {
     const { magma, table } = await showTable('L2');
-    const parent = magma.L2UseCases(domain).find((useCase) => !useCase.permanent)!;
+    const parent = magma.useCasesOnLevel(2, domain).find((useCase) => !useCase.permanent)!;
     magma.addNewUseCase(3, domain);
-    magma.updateUseCase(magma.L3UseCases(domain)[0]!.uid, { parentIds: [parent.id] }, domain);
+    magma.updateUseCase(magma.useCasesOnLevel(3, domain)[0]!.uid, { parentIds: [parent.id] });
     const row = table
       .findAll('tbody tr')
       .find(
@@ -446,7 +451,7 @@ describe('UseCaseTable', () => {
       )!;
     await row.find('.remove-button').trigger('click');
     expect(Swal.fire).toHaveBeenLastCalledWith(
-      expect.objectContaining({ text: `1 use case lost its parent: ${magma.L3UseCases(domain)[0]!.id}.` }),
+      expect.objectContaining({ text: `1 use case lost its parent: ${magma.useCasesOnLevel(3, domain)[0]!.id}.` }),
     );
   });
 });
@@ -465,7 +470,7 @@ async function showThreeL3UseCases(attach = false) {
   const selected = () => shown.table.findAll('td.cell-selected').length;
   const value = (row: number, header: string) =>
     (shown.cell(row, header).find('input, textarea').element as HTMLInputElement).value;
-  return { ...shown, drag, selected, value, useCases: () => shown.magma.L3UseCases(domain) };
+  return { ...shown, drag, selected, value, useCases: () => shown.magma.useCasesOnLevel(3, domain) };
 }
 
 describe('UseCaseTable: selecting cells', () => {
@@ -524,7 +529,7 @@ describe('UseCaseTable: selecting cells', () => {
 
   it('gives the cell where a selection started the cursor, with its text selected, so typing replaces it', async () => {
     const { drag, cell, useCases, magma, table } = await showThreeL3UseCases(true);
-    useCases().forEach((useCase, row) => magma.updateUseCase(useCase.uid, { name: `Rule ${row}` }, domain));
+    useCases().forEach((useCase, row) => magma.updateUseCase(useCase.uid, { name: `Rule ${row}` }));
     await table.vm.$nextTick();
     const field = (row: number, header: string) =>
       cell(row, header).find('input, textarea').element as HTMLInputElement;
@@ -541,7 +546,7 @@ describe('UseCaseTable: selecting cells', () => {
 
   it('gives a search field where a selection started the cursor, so Delete or Backspace clears all of them', async () => {
     const { drag, cell, useCases, magma, table } = await showThreeL3UseCases(true);
-    useCases().forEach((useCase) => magma.updateUseCase(useCase.uid, { attackTechniqueId: 'T1566' }, domain));
+    useCases().forEach((useCase) => magma.updateUseCase(useCase.uid, { attackTechniqueId: 'T1566' }));
     await table.vm.$nextTick();
     await drag([0, 'ATT&CK Technique'], [2, 'ATT&CK Technique']);
     const field = cell(0, 'ATT&CK Technique').find('.current');
@@ -625,10 +630,10 @@ describe('UseCaseTable: selecting cells', () => {
 
   it('skips the cells that cannot be changed, such as a visibility that comes from the technique', async () => {
     const { drag, cell, useCases, magma } = await showThreeL3UseCases();
-    magma.updateUseCase(useCases()[0]!.uid, { attackTechniqueId: 'T1566' }, domain);
+    magma.updateUseCase(useCases()[0]!.uid, { attackTechniqueId: 'T1566' });
     const fromTechnique = useCases()[0]!.visibility;
     for (const useCase of useCases().slice(1)) {
-      magma.updateUseCase(useCase.uid, { visibilityFromAttackTechniqueOverride: true }, domain);
+      magma.updateUseCase(useCase.uid, { visibilityFromAttackTechniqueOverride: true });
     }
     await drag([0, 'Visibility'], [2, 'Visibility']);
     await cell(2, 'Visibility').find('input').setValue('40');
@@ -844,7 +849,7 @@ describe('UseCaseTable: moving between cells with the keyboard', () => {
 
   it('moves with the arrows to the next cell that can take the cursor, with its text selected', async () => {
     const { cell, magma, useCases, table } = await showThreeL3UseCases(true);
-    magma.updateUseCase(useCases()[1]!.uid, { name: 'Beta', attackTechniqueId: 'T1566' }, domain);
+    magma.updateUseCase(useCases()[1]!.uid, { name: 'Beta', attackTechniqueId: 'T1566' });
     await table.vm.$nextTick();
     press(field(cell(0, 'Use Case Name')), 'ArrowDown');
     const name = field(cell(1, 'Use Case Name')) as HTMLTextAreaElement;
@@ -857,7 +862,7 @@ describe('UseCaseTable: moving between cells with the keyboard', () => {
 
   it('keeps Left and Right in the text until the cursor is at its start or end', async () => {
     const { cell, magma, useCases, table } = await showThreeL3UseCases(true);
-    magma.updateUseCase(useCases()[0]!.uid, { name: 'Alpha' }, domain);
+    magma.updateUseCase(useCases()[0]!.uid, { name: 'Alpha' });
     await table.vm.$nextTick();
     const name = field(cell(0, 'Use Case Name')) as HTMLTextAreaElement;
     name.focus();
@@ -913,7 +918,7 @@ describe('UseCaseTable: moving between cells with the keyboard', () => {
 
   it('leaves Shift+arrows inside a text to select characters', async () => {
     const { cell, magma, useCases, selected, table } = await showThreeL3UseCases(true);
-    magma.updateUseCase(useCases()[0]!.uid, { name: 'Alpha' }, domain);
+    magma.updateUseCase(useCases()[0]!.uid, { name: 'Alpha' });
     await table.vm.$nextTick();
     const name = field(cell(0, 'Use Case Name')) as HTMLTextAreaElement;
     name.focus();
@@ -934,7 +939,7 @@ describe('UseCaseTable: moving between cells with the keyboard', () => {
 
   it('leaves the delete buttons out of Tab, so the keyboard cannot delete by accident', async () => {
     const { table, magma, useCases } = await showThreeL3UseCases(true);
-    magma.updateUseCase(useCases()[0]!.uid, { attackTechniqueId: 'T1566' }, domain);
+    magma.updateUseCase(useCases()[0]!.uid, { attackTechniqueId: 'T1566' });
     await table.vm.$nextTick();
     expect(table.findAll('tbody .remove-button').every((button) => button.attributes('tabindex') === '-1')).toBe(true);
     expect(table.find('.option-picker .clear').attributes('tabindex')).toBe('-1');
@@ -971,12 +976,8 @@ describe('UseCaseTable: copying to a spreadsheet', () => {
   it('copies a selection as a block a spreadsheet can paste: IDs for parents and techniques, yes or no', async () => {
     const { drag, cell, magma, useCases, table } = await showThreeL3UseCases(true);
     const [first, second] = useCases();
-    magma.updateUseCase(
-      first!.uid,
-      { name: 'Beaconing', description: 'Two\nlines', attackTechniqueId: 'T1566' },
-      domain,
-    );
-    magma.updateUseCase(second!.uid, { name: 'Uploads', implementation: '72.5' }, domain);
+    magma.updateUseCase(first!.uid, { name: 'Beaconing', description: 'Two\nlines', attackTechniqueId: 'T1566' });
+    magma.updateUseCase(second!.uid, { name: 'Uploads', implementation: '72.5' });
     await table.vm.$nextTick();
     await drag([0, 'Use Case Name'], [1, 'Override']);
     const { copied } = copy(cell(0, 'Use Case Name').find('textarea').element);
@@ -989,7 +990,7 @@ describe('UseCaseTable: copying to a spreadsheet', () => {
 
   it('copies the cell with the cursor when nothing is selected in it, and leaves selected text to the browser', async () => {
     const { cell, magma, useCases, table } = await showThreeL3UseCases(true);
-    magma.updateUseCase(useCases()[0]!.uid, { name: 'Beaconing', attackTechniqueId: 'T1566' }, domain);
+    magma.updateUseCase(useCases()[0]!.uid, { name: 'Beaconing', attackTechniqueId: 'T1566' });
     await table.vm.$nextTick();
     expect(copy(cell(0, 'ATT&CK Technique').find('.current').element).copied).toBe('T1566\r\n');
     const name = cell(0, 'Use Case Name').find('textarea').element as HTMLTextAreaElement;
@@ -1003,20 +1004,20 @@ describe('UseCaseTable: copying to a spreadsheet', () => {
 
   it("copies the IN row of another domain with that domain's values, not Enterprise's", async () => {
     const { cell, magma, table } = await showTable('L1', true);
-    const enterpriseIn = magma.L1UseCases(domain)[0]!;
+    const enterpriseIn = magma.useCasesOnLevel(1, domain)[0]!;
     enterpriseIn.description = 'Enterprise text';
     tacticsStore().domain = 'mobile-attack';
     await table.vm.$nextTick();
     const description = cell(0, 'Description').find('textarea').element;
-    expect(copy(description).copied).toBe(`${magma.L1UseCases('mobile-attack')[0]!.description}\r\n`);
+    expect(copy(description).copied).toBe(`${magma.useCasesOnLevel(1, 'mobile-attack')[0]!.description}\r\n`);
     table.unmount();
   });
 
   it('cuts a selection: copies it and empties the cells that can be empty, as one undo step', async () => {
     const { drag, cell, magma, useCases, table } = await showThreeL3UseCases(true);
     const [first, second] = useCases();
-    magma.updateUseCase(first!.uid, { name: 'Beaconing', attackTechniqueId: 'T1566' }, domain);
-    magma.updateUseCase(second!.uid, { name: 'Uploads', dataSource: 'Proxy logs' }, domain);
+    magma.updateUseCase(first!.uid, { name: 'Beaconing', attackTechniqueId: 'T1566' });
+    magma.updateUseCase(second!.uid, { name: 'Uploads', dataSource: 'Proxy logs' });
     await table.vm.$nextTick();
     const ids = useCases().map((useCase) => useCase.id);
     await drag([0, 'ID'], [1, 'ATT&CK Technique']);
@@ -1042,7 +1043,7 @@ describe('UseCaseTable: copying to a spreadsheet', () => {
 
   it('cuts the whole cell with the cursor when nothing is selected in it', async () => {
     const { cell, magma, useCases, table } = await showThreeL3UseCases(true);
-    magma.updateUseCase(useCases()[0]!.uid, { attackTechniqueId: 'T1566' }, domain);
+    magma.updateUseCase(useCases()[0]!.uid, { attackTechniqueId: 'T1566' });
     await table.vm.$nextTick();
     expect(copy(cell(0, 'ATT&CK Technique').find('.current').element, 'cut').copied).toBe('T1566\r\n');
     expect(useCases()[0]!.attackTechniqueId).toBe('none');

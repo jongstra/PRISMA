@@ -32,10 +32,10 @@ function showTabs() {
   const change = () => {
     magma.activeTab = 'L2';
     magma.recordStep('Description of L2-1');
-    magma.updateUseCase(magma.L2UseCases(domain)[0]!.uid, { description: 'changed' }, domain);
+    magma.updateUseCase(magma.useCasesOnLevel(2, domain)[0]!.uid, { description: 'changed' });
     magma.activeTab = 'Heatmap';
   };
-  const description = () => magma.L2UseCases(domain)[0]!.description;
+  const description = () => magma.useCasesOnLevel(2, domain)[0]!.description;
   return {
     magma,
     tabs,

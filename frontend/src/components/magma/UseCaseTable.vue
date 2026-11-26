@@ -2,8 +2,10 @@
 // The L1, L2 or L3 sheet of the MaGMa page (the active tab): one row per use case of the current domain, with a button
 // to add a use case. The columns and how their cells behave are in useCaseColumns.ts and cellRules.ts; the cursor, the
 // keys, changes, IDs, copy and paste, and deleting are in the use… composables and sheetKeys.ts next to this file.
-import { computed, nextTick, ref, watch } from 'vue';
-import { magmaStore, type UseCase } from '@/stores/magma';
+import { computed, nextTick, ref, toRef, watch } from 'vue';
+import { magmaStore } from '@/stores/magma';
+import { levelOf, type SheetLevel } from '@/stores/magmaTabs';
+import type { UseCase } from '@/domain/magma/useCase';
 import { tacticsStore } from '@/stores/tactics';
 import { childCounts as countChildren } from '@/domain/magma/hierarchy';
 import { vHint } from '@/components/common/hint';
@@ -12,13 +14,7 @@ import ScrollThumbs from '@/components/common/ScrollThumbs.vue';
 import { useScrollArea } from '@/components/common/useScrollArea';
 import OptionPicker from './OptionPicker.vue';
 import { searchTechniques } from './optionSearch';
-import {
-  USE_CASE_COLUMNS,
-  isMultiline,
-  type CalculatedField,
-  type SheetLevel,
-  type UseCaseColumn,
-} from './useCaseColumns';
+import { USE_CASE_COLUMNS, isMultiline, type CalculatedField, type UseCaseColumn } from './useCaseColumns';
 import { cellState, cellText, countIds, indexIds, isLocked, sortValue } from './cellRules';
 import { nextSort, sortedRows, type SortValue } from './useCaseSort';
 import { frozenLefts, frozenWidth } from './frozenColumns';
@@ -33,10 +29,14 @@ import { useIdEditing } from './useIdEditing';
 import { useSheetClipboard } from './useSheetClipboard';
 import { useSheetDelete } from './useSheetDelete';
 
+const props = defineProps<{ sheet: SheetLevel }>();
+
 const magma = magmaStore();
 const tactics = tacticsStore();
 
-const columns = computed(() => USE_CASE_COLUMNS[magma.activeTab as SheetLevel]);
+const sheet = toRef(props, 'sheet');
+const level = computed(() => levelOf(props.sheet));
+const columns = computed(() => USE_CASE_COLUMNS[props.sheet]);
 const columnOf = computed(() => new Map<string, UseCaseColumn>(columns.value.map((column) => [column.field, column])));
 const domainUseCases = computed(() => magma.useCases.filter((useCase) => useCase.domain === tactics.domain));
 // The child and grandchild counts of the use cases of the domain, for the count columns of L1 and L2, and their IDs, for
@@ -51,15 +51,15 @@ const sheetWidth = computed(
   () =>
     DELETE_COLUMN_WIDTH + columns.value.reduce((sum, column) => sum + column.width, 0) + (columns.value.length + 2) * 2,
 );
-const useCases = computed(() => magma.activeTabUseCases(tactics.domain));
+const useCases = computed(() => magma.useCasesOnLevel(level.value, tactics.domain));
 
 // Sorting by a column (a click on its header): only the order on the screen changes, not the order of the use cases or
 // the file. IN and THR stay on top of L1. A row stays in its place while it is being edited (it is sorted by the value it
 // had when the editing started), so it does not jump away while typing; it moves when it is left.
-const sort = computed(() => magma.sheetSorts[magma.activeTab] ?? null);
+const sort = computed(() => magma.sheetSorts[props.sheet] ?? null);
 const sortColumn = computed(() => (sort.value && columnOf.value.get(sort.value.field)) || null);
 const toggleSort = (field: string) => {
-  magma.sheetSorts[magma.activeTab] = nextSort(sort.value, field);
+  magma.sheetSorts[props.sheet] = nextSort(sort.value, field);
 };
 const ariaSort = (field: string) => (sort.value?.field === field ? sort.value.direction : 'none');
 
@@ -92,7 +92,7 @@ const rows = computed(() => {
   );
 });
 
-const grid: SheetGrid = { rows, columns, columnOf, childCounts };
+const grid: SheetGrid = { sheet, rows, columns, columnOf, childCounts };
 
 // In a big enough window the sheet fills the window below the tabs and scrolls itself, with its column headers frozen
 // at its top (useScrollArea.ts).
@@ -110,7 +110,7 @@ const selection = useCellSelection(
   focus.focusCell,
 );
 const { bottomLeft, dragging, cellClasses, onCellMousedown, onCellMouseenter } = selection;
-watch([() => magma.activeTab, () => tactics.domain, sort], selection.clear);
+watch([() => props.sheet, () => tactics.domain, sort], selection.clear);
 const cellFocused = (cell: Cell) => {
   focus.rememberField(cell);
   selection.onCellFocusin(cell);
@@ -212,23 +212,16 @@ const averageText = (column: UseCaseColumn) =>
 
 // Adds empty use cases at the bottom of the sheet: one, or 5 or 10 at once (as one undo step).
 const addUseCases = (count: number) => {
-  const level = parseFloat(magma.activeTab.slice(-1));
-  magma.recordStep(count > 1 ? `Add ${count} use cases to ${magma.activeTab}` : `Add a use case to ${magma.activeTab}`);
+  magma.recordStep(count > 1 ? `Add ${count} use cases to ${props.sheet}` : `Add a use case to ${props.sheet}`);
   for (let added = 0; added < count; added++) {
-    magma.addNewUseCase(level, tactics.domain);
+    magma.addNewUseCase(level.value, tactics.domain);
   }
 };
 const ADD_MORE = [5, 10];
 
 // The use cases one level up that can be chosen as parent, sorted by ID. IDs that occur more than once are left out.
 const parentLevelUseCases = computed(() => {
-  const useCases =
-    magma.activeTab === 'L3'
-      ? magma.L2UseCases(tactics.domain)
-      : magma.activeTab === 'L2'
-        ? magma.L1UseCases(tactics.domain)
-        : [];
-
+  const useCases = magma.useCasesOnLevel(level.value - 1, tactics.domain);
   const counts = countIds(useCases);
   return useCases.filter((useCase) => counts.get(useCase.id) === 1).sort((a, b) => a.id.localeCompare(b.id));
 });
@@ -294,7 +287,7 @@ const parentLevelUseCases = computed(() => {
             <th
               class="remove-col frozen frozen-start"
               :style="{ left: `${lefts[0]}px` }"
-              v-hint="`Delete all ${magma.activeTab} use cases`"
+              v-hint="`Delete all ${sheet} use cases`"
               @click="confirmRemoveUseCaseLevel()"
               @mouseenter="markForDelete(rows.filter((useCase) => !useCase.permanent))"
               @mouseleave="markForDelete([])"
@@ -439,7 +432,7 @@ const parentLevelUseCases = computed(() => {
 
           <!-- The empty rows add a little space (the table's border spacing) above and below the averages. -->
           <tr></tr>
-          <tr v-if="magma.activeTab === 'L1'" class="averages">
+          <tr v-if="sheet === 'L1'" class="averages">
             <td></td>
             <td v-for="column in columns" :key="column.field" :class="{ average: averageText(column) !== null }">
               {{ averageText(column) }}

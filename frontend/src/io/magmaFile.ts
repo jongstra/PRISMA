@@ -1,7 +1,7 @@
 // The MaGMa file format: a YAML list of use cases, saved with "Save MaGMa YAML" on the MaGMa page, or made from the MaGMa
 // Excel template with tools/convert_magma_excel.py.
 import * as yaml from 'yaml';
-import type { ImportResult, UseCase, UseCaseFromFile } from '@/stores/magma';
+import type { ImportResult, UseCase, UseCaseFromFile } from '@/domain/magma/useCase';
 import { SUPPORTED_DOMAINS } from '@/domain/domains';
 
 // A number for the file; values that are not a valid number are left out instead of being saved as NaN.

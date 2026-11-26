@@ -12,9 +12,9 @@ const magma = magmaStore();
 const maxCount = computed(() =>
   Math.max(
     0,
-    magma.L1UseCases(store.domain).length,
-    magma.L2UseCases(store.domain).length,
-    magma.L3UseCases(store.domain).length,
+    magma.useCasesOnLevel(1, store.domain).length,
+    magma.useCasesOnLevel(2, store.domain).length,
+    magma.useCasesOnLevel(3, store.domain).length,
   ),
 );
 
@@ -22,9 +22,9 @@ const maxCount = computed(() =>
 const rows = computed(() =>
   (
     [
-      ['L1', magma.L1UseCases(store.domain).length],
-      ['L2', magma.L2UseCases(store.domain).length],
-      ['L3', magma.L3UseCases(store.domain).length],
+      ['L1', magma.useCasesOnLevel(1, store.domain).length],
+      ['L2', magma.useCasesOnLevel(2, store.domain).length],
+      ['L3', magma.useCasesOnLevel(3, store.domain).length],
     ] as [string, number][]
   ).map(([name, count]) => ({ name, segments: [{ value: count, color: COUNT_COLOR }], label: count })),
 );

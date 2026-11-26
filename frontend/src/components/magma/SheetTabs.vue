@@ -3,7 +3,9 @@
 // a MaGMa YAML file.
 import Swal from 'sweetalert2';
 import { onMounted, onUnmounted, ref } from 'vue';
-import { magmaStore, type ImportResult, type UseCaseFromFile } from '@/stores/magma';
+import { magmaStore } from '@/stores/magma';
+import type { MagmaTab } from '@/stores/magmaTabs';
+import type { ImportResult, UseCaseFromFile } from '@/domain/magma/useCase';
 import { vHint } from '@/components/common/hint';
 import { fieldHasOwnUndo, isMac, shortcuts, undoKey } from './undoKeys';
 import { isYamlFile, readYamlFile } from '@/io/readYamlFile';
@@ -15,7 +17,7 @@ import { importSummaryContent } from './importSummaryContent';
 
 const magma = magmaStore();
 const fileInput = ref<HTMLInputElement | null>(null); // the hidden file field that Load opens
-const tabs = ['L1', 'L2', 'L3', 'Heatmap', 'Insights', 'Summary'];
+const tabs: MagmaTab[] = ['L1', 'L2', 'L3', 'Heatmap', 'Insights', 'Summary'];
 
 // Undo and redo (see recordStep in the store) show the sheet and domain of the change, so it can be seen.
 const keys = shortcuts(isMac());

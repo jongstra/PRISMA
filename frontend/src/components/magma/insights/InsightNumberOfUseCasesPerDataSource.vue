@@ -9,7 +9,7 @@ import { tacticsStore } from '@/stores/tactics';
 const store = tacticsStore();
 const magma = magmaStore();
 
-const counts = computed(() => useCasesPerDataSource(magma.L3UseCases(store.domain)));
+const counts = computed(() => useCasesPerDataSource(magma.useCasesOnLevel(3, store.domain)));
 
 // One bar per data source, the 15 with the most use cases; the longest bar fills the box.
 const rows = computed(() =>

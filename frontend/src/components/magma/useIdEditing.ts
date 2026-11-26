@@ -6,7 +6,8 @@
 import Swal from 'sweetalert2';
 import { computed, ref, type Ref } from 'vue';
 import { letteredIds } from '@/domain/magma/letteredIds';
-import { magmaStore, type UseCase } from '@/stores/magma';
+import { magmaStore } from '@/stores/magma';
+import type { UseCase } from '@/domain/magma/useCase';
 import { tacticsStore } from '@/stores/tactics';
 import type { SheetGrid } from './sheetGrid';
 import { onTextKeydown, typedText } from './textFields';

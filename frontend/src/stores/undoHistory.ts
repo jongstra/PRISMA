@@ -3,9 +3,11 @@
 // The changes of one group, such as typing in one cell, make one step until the group ends (the cell is left). A step
 // that changed nothing (its state is the state after it) is passed over.
 
+import type { MagmaTab } from './magmaTabs';
+
 /** Where a change was made: the sheet (tab) and the domain, so undo can show it. */
 export interface Place {
-  tab: string;
+  tab: MagmaTab;
   domain: string;
 }
 

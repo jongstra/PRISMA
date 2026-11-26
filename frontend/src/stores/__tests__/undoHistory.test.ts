@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { emptyHistory, endGroup, recordStep, redoStep, undoStep } from '../undoHistory';
+import { emptyHistory, endGroup, recordStep, redoStep, undoStep, type Place } from '../undoHistory';
 
-const place = { tab: 'L3', domain: 'enterprise-attack' };
+const place: Place = { tab: 'L3', domain: 'enterprise-attack' };
 
 describe('undoHistory', () => {
   it('undoes a step by giving back the state from before it, and redoes it by giving back the state after it', () => {

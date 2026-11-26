@@ -3,7 +3,8 @@ import { setActivePinia, createPinia } from 'pinia';
 import fs from 'node:fs';
 import { parse } from 'yaml';
 import { tacticsStore } from '../tactics';
-import { magmaStore, type ImportResult, type UseCase } from '../magma';
+import { magmaStore } from '../magma';
+import type { ImportResult, UseCase } from '@/domain/magma/useCase';
 import { importSummary, magmaFileDomains, readMagmaFile, writeMagmaFile } from '@/io/magmaFile';
 
 const catalog = JSON.parse(fs.readFileSync('public/tactics_and_techniques_by_domain.json', 'utf8'));
@@ -61,25 +62,21 @@ describe('magma store with the example files', () => {
   });
 
   it('updates the business risks when an L3 use case under cumulative IN changes', () => {
-    magma.updateUseCase(
-      magma.getUseCaseById('IN-1-A', 'enterprise-attack')!.uid,
-      { effectiveness: 100 },
-      'enterprise-attack',
-    );
+    magma.updateUseCase(magma.getUseCaseById('IN-1-A', 'enterprise-attack')!.uid, { effectiveness: 100 });
     expect(value('IN', 'weight')).toBe('15.60');
     expect(value('DOS', 'risk')).toBe('94.85');
     expect(value('FIN', 'risk')).toBe('91.01');
   });
 
   it('updates parents and risks when an L3 use case is removed', () => {
-    magma.removeUseCaseByUid(magma.getUseCaseById('IN-1-A', 'enterprise-attack')!.uid);
+    magma.removeUseCasesByUid([magma.getUseCaseById('IN-1-A', 'enterprise-attack')!.uid]);
     expect(value('IN', 'weight')).toBe('0.00');
     expect(value('DOS', 'risk')).toBe('100.00');
   });
 
   it('gives a new L1 use case a risk straight away', () => {
     magma.addNewUseCase(1, 'enterprise-attack');
-    const created = magma.L1UseCases('enterprise-attack').at(-1);
+    const created = magma.useCasesOnLevel(1, 'enterprise-attack').at(-1);
     expect(Number(created!.risk).toFixed(2)).toBe('87.83'); // IN impact 100% × cumulative IN 12.17%.
   });
 });
@@ -396,7 +393,7 @@ describe('magma store: saving and loading', () => {
   it('saves a new L1 use case without NaN values, and loads it back with the same risk', async () => {
     const first = await setUpStores();
     first.magma.addNewUseCase(1, 'enterprise-attack');
-    const created = first.magma.L1UseCases('enterprise-attack').at(-1)!;
+    const created = first.magma.useCasesOnLevel(1, 'enterprise-attack').at(-1)!;
     expect([created.inImpact, created.thrImpact, created.outImpact]).toEqual([100, 0, 0]);
     const saved = saveFile(first.magma);
     expect(saved).not.toMatch(/nan/i);
@@ -489,7 +486,7 @@ describe('magma store: renaming and deleting use cases', () => {
   });
 
   it('keeps the children when their parent is deleted (they lose their parent)', () => {
-    magma.removeUseCaseByUid(magma.getUseCaseById('DOS-1', domain)!.uid);
+    magma.removeUseCasesByUid([magma.getUseCaseById('DOS-1', domain)!.uid]);
     expect(parentsOf('DOS-1-A')).toEqual(['DOS-1']);
     expect(magma.getUseCaseById('DOS', domain)!.weight).toBe(0);
   });
@@ -512,12 +509,12 @@ describe('magma store: renaming and deleting use cases', () => {
     expect(magma.getUseCaseById('DOS-1', domain)!.weight).toBe(0);
   });
 
-  it('deletes all use cases of the open sheet in one domain with one recalculation, apart from IN and THR', () => {
-    magma.activeTab = 'L1';
+  it('deletes all use cases of a level in one domain with one recalculation, apart from IN and THR', () => {
     const recalculations = vi.spyOn(magma, 'recalculateAll');
-    magma.removeActiveTabUseCases(domain);
+    const deleted = magma.useCasesOnLevel(1, domain).filter((useCase) => !useCase.permanent);
+    magma.removeUseCasesByUid(deleted.map((useCase) => useCase.uid));
     expect(recalculations).toHaveBeenCalledTimes(1);
-    expect(magma.L1UseCases(domain).map((useCase) => useCase.id)).toEqual(['IN', 'THR']);
+    expect(magma.useCasesOnLevel(1, domain).map((useCase) => useCase.id)).toEqual(['IN', 'THR']);
     expect(parentsOf('DOS-1')).toEqual(['DOS']); // the level below is kept and loses its parent
   });
 });
@@ -595,6 +592,30 @@ describe('magma store: L3 use cases per technique (heatmap)', () => {
   });
 });
 
+describe('magma store: the visibility of a rule from its technique', () => {
+  it('takes it from the technique, keeps the own value while Override is on, and takes it again once it is off', async () => {
+    const { tactics, magma } = await setUpStores();
+    tactics.processDettectYaml(parse(readExample('dettect/enterprise_large.yaml')));
+    magma.addNewUseCase(3, 'enterprise-attack');
+    const rule = magma.useCasesOnLevel(3, 'enterprise-attack')[0]!;
+    const fromFile = Number(tactics.getDomainTechniqueVisibilityPercentageById('T1059', 'enterprise-attack')).toFixed(
+      2,
+    );
+    expect(fromFile).not.toBe('12.00');
+
+    magma.updateUseCase(rule.uid, { attackTechniqueId: 'T1059' });
+    expect(rule.visibility).toBe(fromFile);
+    magma.updateUseCase(rule.uid, { visibilityFromAttackTechniqueOverride: true });
+    magma.updateUseCase(rule.uid, { visibility: '12' });
+    expect(rule.visibility).toBe('12');
+    const recalculations = vi.spyOn(magma, 'recalculateAll');
+    magma.updateUseCase(rule.uid, { visibilityFromAttackTechniqueOverride: false });
+    expect([rule.visibility, recalculations.mock.calls.length]).toEqual([fromFile, 1]);
+    magma.updateUseCase(rule.uid, { attackTechniqueId: 'none' });
+    expect(rule.visibility).toBe(fromFile); // kept, as the user's own value now
+  });
+});
+
 describe('magma store: unsaved changes (for the leave-page prompt)', () => {
   it('has unsaved changes only when the use cases changed since they were last loaded or saved', async () => {
     const { magma } = await setUpStores();
@@ -605,14 +626,14 @@ describe('magma store: unsaved changes (for the leave-page prompt)', () => {
 
     magma.loadUseCases(readFile(readExample('magma/example.yaml')));
     expect(magma.hasUnsavedChanges()).toBe(false);
-    const useCase = magma.L3UseCases(domain)[0];
+    const useCase = magma.useCasesOnLevel(3, domain)[0];
     const implementation = useCase.implementation;
-    magma.updateUseCase(useCase.uid, { implementation: 12 }, domain);
+    magma.updateUseCase(useCase.uid, { implementation: 12 });
     expect(magma.hasUnsavedChanges()).toBe(true);
-    magma.updateUseCase(useCase.uid, { implementation }, domain);
+    magma.updateUseCase(useCase.uid, { implementation });
     expect(magma.hasUnsavedChanges()).toBe(false); // changed back
 
-    magma.updateUseCase(useCase.uid, { implementation: 12 }, domain);
+    magma.updateUseCase(useCase.uid, { implementation: 12 });
     magma.markAsSaved();
     expect(magma.hasUnsavedChanges()).toBe(false);
   });
@@ -646,7 +667,7 @@ describe('magma store: grandchildren (the L3 use cases under an L1 use case)', (
 describe('magma store: undo and redo', () => {
   let magma: MagmaStore;
   let tactics: ReturnType<typeof tacticsStore>;
-  const l3 = (id: string) => magma.L3UseCases('enterprise-attack').find((useCase) => useCase.id === id)!;
+  const l3 = (id: string) => magma.useCasesOnLevel(3, 'enterprise-attack').find((useCase) => useCase.id === id)!;
 
   beforeEach(async () => {
     ({ magma, tactics } = await setUpStores());
@@ -657,7 +678,7 @@ describe('magma store: undo and redo', () => {
   it('undoes a change, with the values that depend on it, and redoes it', () => {
     const before = { implementation: l3('DOS-1-A').implementation, weight: l3('DOS-1-A').weight };
     magma.recordStep('Implementation of DOS-1-A', 'DOS-1-A:implementation');
-    magma.updateUseCase(l3('DOS-1-A').uid, { implementation: '10' }, 'enterprise-attack');
+    magma.updateUseCase(l3('DOS-1-A').uid, { implementation: '10' });
     const changed = { implementation: l3('DOS-1-A').implementation, weight: l3('DOS-1-A').weight };
     expect(magma.undoDescription).toBe('Implementation of DOS-1-A');
     magma.undo();
@@ -671,11 +692,11 @@ describe('magma store: undo and redo', () => {
     const uid = l3('DOS-1-A').uid;
     for (const value of ['1', '12', '123']) {
       magma.recordStep('Name of DOS-1-A', `${uid}:name`);
-      magma.updateUseCase(uid, { name: value }, 'enterprise-attack');
+      magma.updateUseCase(uid, { name: value });
     }
     magma.endStepGroup();
     magma.recordStep('Name of DOS-1-A', `${uid}:name`);
-    magma.updateUseCase(uid, { name: '1234' }, 'enterprise-attack');
+    magma.updateUseCase(uid, { name: '1234' });
     magma.undo();
     expect(l3('DOS-1-A').name).toBe('123');
     magma.undo();
@@ -684,10 +705,10 @@ describe('magma store: undo and redo', () => {
   });
 
   it('undoes adding and deleting a use case', () => {
-    const count = () => magma.L3UseCases('enterprise-attack').length;
+    const count = () => magma.useCasesOnLevel(3, 'enterprise-attack').length;
     const start = count();
     magma.recordStep('Delete DOS-1-A');
-    magma.removeUseCaseByUid(l3('DOS-1-A').uid);
+    magma.removeUseCasesByUid([l3('DOS-1-A').uid]);
     magma.recordStep('Add a use case to L3');
     magma.addNewUseCase(3, 'enterprise-attack');
     expect(count()).toBe(start);
@@ -699,7 +720,7 @@ describe('magma store: undo and redo', () => {
 
   it('skips a step that changed nothing, such as a refused rename', () => {
     magma.recordStep('Effectiveness of DOS-1-A');
-    magma.updateUseCase(l3('DOS-1-A').uid, { effectiveness: '5' }, 'enterprise-attack');
+    magma.updateUseCase(l3('DOS-1-A').uid, { effectiveness: '5' });
     magma.recordStep('ID of DOS-1-B');
     expect(magma.renameUseCase(l3('DOS-1-B').uid, 'DOS-1-A')).not.toBeNull(); // refused: the ID exists
     magma.undo();
@@ -710,8 +731,8 @@ describe('magma store: undo and redo', () => {
     tactics.setDomain('enterprise-attack');
     magma.activeTab = 'L2';
     magma.recordStep('Description of DOS-1');
-    const dos1 = magma.L2UseCases('enterprise-attack').find((useCase) => useCase.id === 'DOS-1')!;
-    magma.updateUseCase(dos1.uid, { description: 'changed' }, 'enterprise-attack');
+    const dos1 = magma.useCasesOnLevel(2, 'enterprise-attack').find((useCase) => useCase.id === 'DOS-1')!;
+    magma.updateUseCase(dos1.uid, { description: 'changed' });
     magma.activeTab = 'Heatmap';
     tactics.setDomain('mobile-attack');
     magma.undo();

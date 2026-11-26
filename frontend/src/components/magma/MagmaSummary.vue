@@ -13,8 +13,8 @@ import { tacticsStore } from '@/stores/tactics';
 const store = tacticsStore();
 const magma = magmaStore();
 
-const l1UseCases = computed(() => magma.L1UseCases(store.domain));
-const l3UseCases = computed(() => magma.L3UseCases(store.domain));
+const l1UseCases = computed(() => magma.useCasesOnLevel(1, store.domain));
+const l3UseCases = computed(() => magma.useCasesOnLevel(3, store.domain));
 const cumulative = computed(() => cumulativeUseCases(l1UseCases.value));
 const risks = computed(() => businessRisks(l1UseCases.value));
 
@@ -56,7 +56,7 @@ const averages = computed(() =>
 
 const counts = computed(() => [
   { label: 'L1 use cases', value: l1UseCases.value.length },
-  { label: 'L2 use cases', value: magma.L2UseCases(store.domain).length },
+  { label: 'L2 use cases', value: magma.useCasesOnLevel(2, store.domain).length },
   { label: 'L3 use cases', value: l3UseCases.value.length },
   { label: 'Techniques covered', value: distinctCount(l3UseCases.value.map((useCase) => useCase.attackTechniqueId)) },
   { label: 'Data sources used', value: distinctCount(l3UseCases.value.map((useCase) => useCase.dataSource)) },

@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import BarChart from '@/components/common/BarChart.vue';
 import PotentialLegend from './PotentialLegend.vue';
 import { potentialHint, potentialSegments } from './potentialSegments';
-import type { UseCase } from '@/stores/magma';
+import type { UseCase } from '@/domain/magma/useCase';
 
 const props = defineProps<{ L1UseCase: UseCase; relatedL3UseCases: UseCase[] }>();
 

@@ -10,7 +10,7 @@ import { tacticsStore } from '@/stores/tactics';
 const store = tacticsStore();
 const magma = magmaStore();
 
-const counts = computed(() => linkedTechniqueCounts(magma.L3UseCases(store.domain)));
+const counts = computed(() => linkedTechniqueCounts(magma.useCasesOnLevel(3, store.domain)));
 
 // One bar per technique, the 15 with the most L3 use cases; the longest bar fills the box.
 const rows = computed(() =>

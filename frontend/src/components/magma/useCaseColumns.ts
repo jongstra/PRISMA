@@ -7,7 +7,7 @@
 // cut and paste (see cellRules.ts and pastedValues.ts). A column of a new kind is added here, not with an if on its
 // field somewhere in the sheet.
 
-export type SheetLevel = 'L1' | 'L2' | 'L3';
+import type { SheetLevel } from '@/stores/magmaTabs';
 
 /** The calculated percentages of a use case: the averages of L1 and L2, and the weight and potential of every level. */
 export type CalculatedField = 'visibility' | 'implementation' | 'effectiveness' | 'weight' | 'potential';

@@ -3,7 +3,9 @@
 
 import Swal from 'sweetalert2';
 import { computed, ref } from 'vue';
-import { magmaStore, type UseCase } from '@/stores/magma';
+import { magmaStore } from '@/stores/magma';
+import { levelOf } from '@/stores/magmaTabs';
+import type { UseCase } from '@/domain/magma/useCase';
 import { tacticsStore } from '@/stores/tactics';
 import { canChange, cellText, emptyValue } from './cellRules';
 import { formatCopiedCells, parseCopiedCells } from './copiedCells';
@@ -98,7 +100,7 @@ export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, ch
       row.every((text, index) => text.trim().toLowerCase() === sheetColumns[index]?.title.toLowerCase());
     const body = cells.length > 1 && isTitleRow(cells[0]!) ? cells.slice(1) : cells;
     const pastedColumns = sheetColumns.slice(0, Math.max(...body.map((row) => row.length)));
-    const tab = magma.activeTab;
+    const tab = grid.sheet.value;
     const rowsText = `${body.length} row${body.length > 1 ? 's' : ''}`;
 
     magma.recordStep(`Paste ${rowsText} into ${tab}`);
@@ -107,7 +109,7 @@ export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, ch
     const uids = rows.slice(startRow, startRow + body.length).map((useCase) => useCase.uid);
     const added = body.length - uids.length;
     for (let count = 0; count < added; count++) {
-      magma.addNewUseCase(Number(tab.slice(-1)), tactics.domain);
+      magma.addNewUseCase(levelOf(tab), tactics.domain);
       uids.push(magma.useCases.at(-1)!.uid);
     }
 
