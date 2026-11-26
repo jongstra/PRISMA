@@ -5,13 +5,9 @@ import Swal from 'sweetalert2';
 import { computed, nextTick, ref, watch } from 'vue';
 import { magmaStore, type UseCase } from '@/stores/magma';
 import { tacticsStore } from '@/stores/tactics';
-import {
-  PERCENTAGE_INPUTS,
-  SINGLE_LINE_FIELDS,
-  USE_CASE_COLUMNS,
-  type UseCaseColumn,
-  type SheetLevel,
-} from './useCaseColumns';
+import { USE_CASE_COLUMNS, isSingleLine, type UseCaseColumn, type SheetLevel } from './useCaseColumns';
+import { canChange, cellText, emptyValue, isLocked, notApplicable, sortValue, type CellValue } from './cellRules';
+import { childCounts as countChildren } from '@/domain/magma/hierarchy';
 import OptionPicker from './OptionPicker.vue';
 import { searchTechniques } from './optionSearch';
 import { vHint } from '@/components/common/hint';
@@ -35,6 +31,12 @@ const magma = magmaStore();
 const tactics = tacticsStore();
 
 const columns = computed(() => USE_CASE_COLUMNS[magma.activeTab as SheetLevel]);
+// The column of a field on this sheet (a selection and the cells name their columns by field).
+const columnOf = computed(() => new Map<string, UseCaseColumn>(columns.value.map((column) => [column.field, column])));
+// The child and grandchild counts of the use cases of the domain, for the count columns of L1 and L2.
+const childCounts = computed(() =>
+  countChildren(magma.useCases.filter((useCase) => useCase.domain === tactics.domain)),
+);
 
 // Each sheet is as wide as its columns (the delete column, the columns of useCaseColumns.ts, and the 2px between the cells
 // and at both ends), so the columns the sheets share are equally wide on each sheet, whatever the width of the window.
@@ -49,23 +51,17 @@ const useCases = computed(() => magma.activeTabUseCases(tactics.domain));
 // the file. IN and THR stay on top of L1. A row stays in its place while it is being edited (it is sorted by the value it
 // had when the editing started), so it does not jump away while typing; it moves when it is left.
 const sort = computed(() => magma.sheetSorts[magma.activeTab] ?? null);
+const sortColumn = computed(() => (sort.value && columnOf.value.get(sort.value.field)) || null);
 const toggleSort = (field: string) => {
   magma.sheetSorts[magma.activeTab] = nextSort(sort.value, field);
 };
 const ariaSort = (field: string) => (sort.value?.field === field ? sort.value.direction : 'none');
 
-function sortValue(useCase: UseCase, field: string): SortValue {
-  if (field === 'L1nrChildren' || field === 'L2nrChildren') return magma.getChildUseCases(useCase).length;
-  if (field === 'L1nrGrandChildren') return magma.getGrandChildUseCases(useCase).length;
-  if (field === 'parentIds') return (useCase.parentIds ?? []).join(', ');
-  if (field === 'attackTechniqueId') return useCase.attackTechniqueId === 'none' ? '' : useCase.attackTechniqueId;
-  return fieldValue(useCase, field) as SortValue;
-}
-
 const editing = ref<{ uid: string; value: SortValue } | null>(null);
 const startEditing = (useCase: UseCase) => {
   if (editing.value?.uid !== useCase.uid) {
-    editing.value = { uid: useCase.uid, value: sort.value ? sortValue(useCase, sort.value.field) : null };
+    const column = sortColumn.value;
+    editing.value = { uid: useCase.uid, value: column ? sortValue(useCase, column, childCounts.value) : null };
   }
 };
 const stopEditing = (event: FocusEvent) => {
@@ -79,29 +75,37 @@ const stopEditing = (event: FocusEvent) => {
 // Each change in the sheet first records an undo step (see recordStep in the store), described by what it changes. The
 // changes in one cell make one step until the cell is left: the cell is the group of the step.
 const UNDO_KEY = shortcuts(isMac()).undo;
-const titleOf = (field: string) => columns.value.find((column) => column.field === field)?.title ?? field;
 // A change in a cell: recorded as an undo step, then made in the cell and, when the cell is selected, in the other
 // selected cells of the same kind (see changeTargets).
-const changeCells = (useCase: UseCase, field: string, change: (target: UseCase, field: string) => void) => {
-  const targets = changeTargets(useCase, field);
-  const titles = [...new Set(targets.map((target) => titleOf(target.field)))];
+const changeCells = (
+  useCase: UseCase,
+  column: UseCaseColumn,
+  change: (target: UseCase, column: UseCaseColumn) => void,
+) => {
+  const targets = changeTargets(useCase, column);
+  const titles = [...new Set(targets.map((target) => target.column.title))];
   const rowCount = new Set(targets.map((target) => target.useCase.uid)).size;
   const what = rowCount > 1 ? `${rowCount} use cases` : useCase.id;
-  magma.recordStep(`${listed(titles)} of ${what}`, `${useCase.uid}:${field}`);
-  targets.forEach((target) => change(target.useCase, target.field));
+  magma.recordStep(`${listed(titles)} of ${what}`, `${useCase.uid}:${column.field}`);
+  targets.forEach((target) => change(target.useCase, target.column));
 };
 // 'A', 'A and B', 'A, B and C'.
 const listed = (items: string[]) =>
   items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0];
 
-const rows = computed(() =>
-  sortedRows(
+const rows = computed(() => {
+  const column = sortColumn.value;
+  if (!column) {
+    return useCases.value;
+  }
+  return sortedRows(
     useCases.value,
     sort.value,
-    (useCase) => (editing.value?.uid === useCase.uid ? editing.value.value : sortValue(useCase, sort.value!.field)),
+    (useCase) =>
+      editing.value?.uid === useCase.uid ? editing.value.value : sortValue(useCase, column, childCounts.value),
     (useCase) => !!useCase.permanent,
-  ),
-);
+  );
+});
 
 // Selecting cells with the mouse (see useCellSelection.ts). A change in a selected cell goes to all selected cells of
 // the same kind; a base typed in a selected ID gives the selected rows lettered IDs (see idPreview). Switching the
@@ -125,31 +129,18 @@ const {
 );
 watch([() => magma.activeTab, () => tactics.domain, sort], clearSelection);
 
-// The kind of value a column takes: a percentage, a text, or (for a search field or switch) a value of its own.
-const kindOf = (field: string) =>
-  field === 'id'
-    ? 'id'
-    : PERCENTAGE_INPUTS.includes(field)
-      ? 'percentage'
-      : TEXT_FIELDS.includes(field)
-        ? 'text'
-        : field;
-const isEditable = (field: string) => !!columns.value.find((column) => column.field === field)?.editable;
-
-// The cells a change in a cell goes to: when the cell is selected, all selected cells that take the same kind of value
-// (but not those that cannot be changed), otherwise only the cell itself.
-const changeTargets = (useCase: UseCase, field: string): { useCase: UseCase; field: string }[] => {
-  const selected = selectedRows.value.includes(useCase.uid) && selectedFields.value.includes(field);
+// The cells a change in a cell goes to: when the cell is selected, all selected cells of the same kind (see
+// useCaseColumns.ts) that can be changed, otherwise only the cell itself.
+const changeTargets = (useCase: UseCase, column: UseCaseColumn): { useCase: UseCase; column: UseCaseColumn }[] => {
+  const selected = selectedRows.value.includes(useCase.uid) && selectedFields.value.includes(column.field);
   const uids = selected ? selectedRows.value : [useCase.uid];
-  const fields = selected
-    ? selectedFields.value.filter((other) => kindOf(other) === kindOf(field) && isEditable(other))
-    : [field];
+  const targetColumns = selected
+    ? columns.value.filter((other) => selectedFields.value.includes(other.field) && other.kind === column.kind)
+    : [column];
   return uids.flatMap((uid) => {
     const target = magma.getUseCaseByUid(uid);
     return target
-      ? fields
-          .filter((other) => !isLocked(target, other) && !notApplicable(target, other))
-          .map((other) => ({ useCase: target, field: other }))
+      ? targetColumns.filter((other) => canChange(target, other)).map((other) => ({ useCase: target, column: other }))
       : [];
   });
 };
@@ -190,16 +181,17 @@ const onSheetKeydown = (event: KeyboardEvent) => {
   if (!place || target.closest('.option-picker input')) {
     return;
   }
+  const [uid, field] = place.split(':') as [string, string];
+  const column = columnOf.value.get(field);
   const text = target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type === 'text');
   const state: FieldState = text
     ? {
-        kind: target.dataset.field === 'description' ? 'multiline' : 'text',
+        kind: column?.kind === 'text' && column.multiline ? 'multiline' : 'text',
         start: target.selectionStart ?? 0,
         end: target.selectionEnd ?? 0,
         length: target.value.length,
       }
     : { kind: 'other', start: 0, end: 0, length: 0 };
-  const [uid, field] = place.split(':') as [string, string];
   const growing = growDirection(event, state);
   if (growing) {
     event.preventDefault();
@@ -219,7 +211,7 @@ const onSheetKeydown = (event: KeyboardEvent) => {
     clearSelection();
   }
   const uids = rows.value.map((useCase) => useCase.uid);
-  const fields = columns.value.map((column) => column.field);
+  const fields: string[] = columns.value.map((column) => column.field);
   const next = nextCell(
     { row: uids.indexOf(uid), column: fields.indexOf(field) },
     direction,
@@ -285,14 +277,12 @@ const idPreview = computed(() => {
   return new Map(renamed.map((useCase, index) => [useCase.uid, ids[index]!]));
 });
 // The new ID a selected ID cell shows while a base is typed in another one, or null.
-const previewId = (useCase: UseCase, field: string) =>
-  field === 'id' && useCase.uid !== idDraft.value?.uid ? (idPreview.value.get(useCase.uid) ?? null) : null;
-// The text a text field shows: an ID as it is being typed (the sheet redraws while it is typed, and must not put the
-// old ID back), an ID a selection will get, or the value.
-const shownText = (useCase: UseCase, field: string) =>
-  field === 'id' && idDraft.value?.uid === useCase.uid
-    ? idDraft.value.text
-    : (previewId(useCase, field) ?? textValue(useCase, field));
+const previewId = (useCase: UseCase) =>
+  useCase.uid !== idDraft.value?.uid ? (idPreview.value.get(useCase.uid) ?? null) : null;
+// The text an ID field shows: the ID as it is being typed (the sheet redraws while it is typed, and must not put the
+// old ID back), the ID a selection will get, or the ID.
+const shownId = (useCase: UseCase) =>
+  idDraft.value?.uid === useCase.uid ? idDraft.value.text : (previewId(useCase) ?? useCase.id);
 
 // A short line under the selection: a change goes to all of it. It has the button that deletes the selected rows. For a
 // moment after a copy, it says how many cells were copied.
@@ -331,7 +321,7 @@ watch(dragging, (now, before) => {
   if (!before || now) {
     return;
   }
-  const fields = columns.value.map((column) => column.field);
+  const fields: string[] = columns.value.map((column) => column.field);
   const field = selectedFields.value.find((candidate) => fields.indexOf(candidate) >= FROZEN);
   const uid = selectedRows.value[0];
   if (field && uid) {
@@ -363,26 +353,14 @@ watch(bottomLeft, async () => {
   placeLabel();
 });
 
-// The value of the use case field that a column shows.
-const fieldValue = (useCase: UseCase, field: string) => useCase[field as keyof UseCase];
-
-// The text of a text field (name, description or data source); a number from a file is shown as text.
-const textValue = (useCase: UseCase, field: string) => String(fieldValue(useCase, field) ?? '');
-
-// The calculated percentages that are only shown (the typed ones are PERCENTAGE_INPUTS, see useCaseColumns.ts).
-const PERCENTAGES_SHOWN = ['visibility', 'implementation', 'effectiveness', 'weight', 'potential'];
-const TEXT_FIELDS = ['id', 'name', 'description', 'dataSource'];
-// The text fields of one line (SINGLE_LINE_FIELDS): Enter ends editing (as in a spreadsheet), and pasted line breaks
-// become spaces. The description can have several lines.
-
 // The averages in the row below the L1 sheet.
 const averages = computed(() => {
   const data = useCases.value;
   if (data.length === 0) {
     return {};
   }
-  const average = (field: string) =>
-    (data.reduce((sum, useCase) => sum + (Number(fieldValue(useCase, field)) || 0), 0) / data.length).toFixed(2);
+  const average = (field: 'visibility' | 'implementation' | 'effectiveness' | 'weight' | 'potential') =>
+    (data.reduce((sum, useCase) => sum + (Number(useCase[field]) || 0), 0) / data.length).toFixed(2);
   return {
     visibility: average('visibility'),
     implementation: average('implementation'),
@@ -493,49 +471,62 @@ const renameUseCase = (useCase: UseCase, event: Event) => {
   }
 };
 
-// Enter in a field of one line ends editing, instead of adding a line; in a selection, the cell keeps the cursor. Esc in
-// an ID puts the old ID back (and the old IDs of a selection).
-const onTextKeydown = (useCase: UseCase, field: string, event: KeyboardEvent) => {
-  const textarea = event.target as HTMLTextAreaElement;
-  if (event.key === 'Enter' && SINGLE_LINE_FIELDS.includes(field) && !event.isComposing) {
+// Enter in a text of one line (and in an ID) ends editing, instead of adding a line; in a selection, the cell keeps the
+// cursor. The description can have several lines.
+const onTextKeydown = (column: UseCaseColumn, event: KeyboardEvent) => {
+  if (event.key === 'Enter' && isSingleLine(column) && !event.isComposing) {
     event.preventDefault(); // no new line: the sheet moves down (see onSheetKeydown)
-  } else if (event.key === 'Escape' && field === 'id') {
-    textarea.value = useCase.id;
+  }
+};
+
+// Esc in an ID puts the old ID back (and the old IDs of a selection).
+const onIdKeydown = (useCase: UseCase, column: UseCaseColumn, event: KeyboardEvent) => {
+  onTextKeydown(column, event);
+  if (event.key === 'Escape') {
+    (event.target as HTMLTextAreaElement).value = useCase.id;
     idDraft.value = null;
   }
 };
 
 const oneLine = (text: string) => text.replace(/\r?\n|\r/g, ' ');
 
-// A changed text field: line breaks become spaces in a field of one line. The ID is only renamed when the field is left.
-const onTextInput = (useCase: UseCase, field: string, event: Event) => {
+// The typed text of a field: line breaks become spaces in a text of one line (and in an ID).
+const typedText = (column: UseCaseColumn, event: Event) => {
   const textarea = event.target as HTMLTextAreaElement;
-  if (SINGLE_LINE_FIELDS.includes(field) && /[\r\n]/.test(textarea.value)) {
+  if (isSingleLine(column) && /[\r\n]/.test(textarea.value)) {
     textarea.value = oneLine(textarea.value);
   }
-  if (field === 'id') {
-    idDraft.value = { uid: useCase.uid, text: textarea.value };
-  } else {
-    const text = textarea.value;
-    changeCells(useCase, field, (target, other) =>
-      updateObjectField(target.uid, other, SINGLE_LINE_FIELDS.includes(other) ? oneLine(text) : text),
-    );
-  }
+  return textarea.value;
 };
 
-// The value of a field as the sheet gives it: text (also for numbers), the list of parent IDs, or the override checkbox.
-const updateObjectField = (uid: string, field: string, value: string | string[] | boolean | undefined) => {
-  magma.updateUseCase(uid, { [field]: value }, tactics.domain);
+// A typed ID is only renamed when the field is left (see renameUseCase).
+const onIdInput = (useCase: UseCase, column: UseCaseColumn, event: Event) => {
+  idDraft.value = { uid: useCase.uid, text: typedText(column, event) };
+};
+
+// A changed text goes to the other selected texts too, with its line breaks as spaces in a text of one line.
+const onTextInput = (useCase: UseCase, column: UseCaseColumn, event: Event) => {
+  const text = typedText(column, event);
+  changeCells(useCase, column, (target, other) => saveValue(target, other, isSingleLine(other) ? oneLine(text) : text));
+};
+
+// Saves a value in a cell. Turning the override off takes the visibility from the ATT&CK technique again (by setting
+// the technique again).
+const saveValue = (target: UseCase, column: UseCaseColumn, value: CellValue) => {
+  magma.updateUseCase(target.uid, { [column.field]: value }, tactics.domain);
+  if (column.kind === 'switch' && !value) {
+    magma.updateUseCase(target.uid, { attackTechniqueId: target.attackTechniqueId }, tactics.domain);
+  }
 };
 
 // A parent or technique chosen in its search field.
-const updatePicked = (useCase: UseCase, field: string, value: string | string[] | undefined) => {
-  changeCells(useCase, field, (target, other) => updateObjectField(target.uid, other, value));
+const updatePicked = (useCase: UseCase, column: UseCaseColumn, value: CellValue) => {
+  changeCells(useCase, column, (target, other) => saveValue(target, other, value));
 };
 
 // A typed percentage: kept to digits with one decimal point and at most 100 (see percentageInput.ts), then saved. When
 // the text changes, the cursor stays where it was.
-const updatePercentage = (useCase: UseCase, field: string, event: Event) => {
+const updatePercentage = (useCase: UseCase, column: UseCaseColumn, event: Event) => {
   const input = event.target as HTMLInputElement;
   const percentage = typedPercentage(input.value);
   if (percentage !== input.value) {
@@ -543,50 +534,12 @@ const updatePercentage = (useCase: UseCase, field: string, event: Event) => {
     input.value = percentage;
     input.setSelectionRange(Math.max(cursor, 0), Math.max(cursor, 0));
   }
-  changeCells(useCase, field, (target, other) => updateObjectField(target.uid, other, percentage));
+  changeCells(useCase, column, (target, other) => saveValue(target, other, percentage));
 };
 
-// Saves a value in a cell. Turning the override off takes the visibility from the ATT&CK technique again (by setting
-// the technique again).
-const saveValue = (target: UseCase, field: string, value: string | string[] | boolean) => {
-  updateObjectField(target.uid, field, value);
-  if (field === 'visibilityFromAttackTechniqueOverride' && !value) {
-    updateObjectField(target.uid, 'attackTechniqueId', target.attackTechniqueId);
-  }
-};
-
-const updateOverride = (useCase: UseCase, event: Event) => {
+const updateOverride = (useCase: UseCase, column: UseCaseColumn, event: Event) => {
   const checked = (event.target as HTMLInputElement).checked;
-  changeCells(useCase, 'visibilityFromAttackTechniqueOverride', (target, field) => saveValue(target, field, checked));
-};
-
-// The text of a cell when it is copied: what the cell shows, but the ID of a parent or technique, and yes or no for a
-// switch. Numbers keep a decimal point, as in the sheet and the saved files.
-const copiedValue = (useCase: UseCase, column: UseCaseColumn) => {
-  const field = column.field;
-  if (notApplicable(useCase, field)) {
-    return '';
-  }
-  if (field === 'parentIds' || field === 'attackTechniqueId') {
-    const id = field === 'parentIds' ? useCase.parentIds?.[0] : useCase.attackTechniqueId;
-    return id && id !== 'none' ? id : '';
-  }
-  if (field === 'visibilityFromAttackTechniqueOverride') {
-    return useCase.visibilityFromAttackTechniqueOverride ? 'yes' : 'no';
-  }
-  if (column.editable) {
-    return textValue(useCase, field);
-  }
-  if (field === 'L1nrChildren' || field === 'L2nrChildren') {
-    return String(magma.getChildUseCases(useCase).length);
-  }
-  if (field === 'L1nrGrandChildren') {
-    return String(magma.getGrandChildUseCases(useCase).length);
-  }
-  if (field === 'risk') {
-    return useCase.permanent ? '' : formatPercentage(useCase.risk || 0);
-  }
-  return formatPercentage(fieldValue(useCase, field));
+  changeCells(useCase, column, (target, other) => saveValue(target, other, checked));
 };
 
 // Copying (⌘C or Ctrl+C): a selection of cells as a block that a spreadsheet can paste (see copiedCells.ts), or the cell
@@ -618,7 +571,7 @@ const onCopyOrCut = (event: ClipboardEvent) => {
   }
   event.preventDefault();
   const useCases = rowUids.map((rowUid) => magma.getUseCaseByUid(rowUid)!);
-  const cells = useCases.map((useCase) => copiedColumns.map((column) => copiedValue(useCase, column)));
+  const cells = useCases.map((useCase) => copiedColumns.map((column) => cellText(useCase, column, childCounts.value)));
   event.clipboardData?.setData('text/plain', formatCopiedCells(cells));
   const cut = event.type === 'cut';
   if (cut) {
@@ -630,20 +583,15 @@ const onCopyOrCut = (event: ClipboardEvent) => {
   }
 };
 
-// Empties cut cells, as one undo step: a text or percentage becomes empty, a parent or technique none, a switch off.
-// An ID cannot be empty, and calculated and locked cells cannot change: they keep their value.
-const EMPTY: Record<string, string | string[] | boolean> = {
-  parentIds: ['none'],
-  attackTechniqueId: 'none',
-  visibilityFromAttackTechniqueOverride: false,
-};
+// Empties cut cells, as one undo step (see emptyValue): an ID, and the cells that cannot change, keep their value.
 const emptyCells = (useCases: UseCase[], cutColumns: UseCaseColumn[]) => {
   const count = useCases.length * cutColumns.length;
   magma.recordStep(count > 1 ? `Cut ${count} cells` : `Cut ${cutColumns[0]!.title} of ${useCases[0]!.id}`);
   for (const useCase of useCases) {
-    for (const { field, editable } of cutColumns) {
-      if (editable && field !== 'id' && !isLocked(useCase, field) && !notApplicable(useCase, field)) {
-        saveValue(useCase, field, EMPTY[field] ?? '');
+    for (const column of cutColumns) {
+      const empty = emptyValue(column);
+      if (empty !== null && canChange(useCase, column)) {
+        saveValue(useCase, column, empty);
       }
     }
   }
@@ -660,27 +608,28 @@ const onPaste = (event: ClipboardEvent) => {
   }
   const [uid, field] = place.split(':') as [string, string];
   const useCase = magma.getUseCaseByUid(uid);
+  const column = columnOf.value.get(field);
   const cells = parseCopiedCells(event.clipboardData?.getData('text/plain') ?? '');
   const oneValue = cells.length === 1 && cells[0]!.length === 1;
-  if (!useCase || cells.length === 0 || (oneValue && target.matches('textarea, input[type="text"]'))) {
+  if (!useCase || !column || cells.length === 0 || (oneValue && target.matches('textarea, input[type="text"]'))) {
     return;
   }
   event.preventDefault();
   if (oneValue) {
-    pasteOne(useCase, field, cells[0]![0]!);
+    pasteOne(useCase, column, cells[0]![0]!);
   } else {
-    pasteBlock(useCase, field, cells);
+    pasteBlock(useCase, column, cells);
   }
 };
 
 const techniqueIds = computed(() => new Set(tactics.techniqueOptions.map((option) => option.id)));
 
-const pasteOne = (useCase: UseCase, field: string, text: string) => {
-  const read = readPastedValue(field, text, techniqueIds.value);
+const pasteOne = (useCase: UseCase, column: UseCaseColumn, text: string) => {
+  const read = readPastedValue(column, text, techniqueIds.value);
   if ('problem' in read) {
     Swal.fire({ icon: 'error', titleText: 'Nothing pasted', text: `${read.problem}.` });
   } else {
-    changeCells(useCase, field, (target, other) => saveValue(target, other, read.value));
+    changeCells(useCase, column, (target, other) => saveValue(target, other, read.value));
   }
 };
 
@@ -688,12 +637,12 @@ const pasteOne = (useCase: UseCase, field: string, text: string) => {
 // step. Rows below the last get new use cases. Calculated and locked cells are skipped, and a first row with the column
 // titles is left out. A value that does not fit its column (see pastedValues.ts) is left out, and the message lists
 // it. The pasted cells are selected.
-const pasteBlock = (start: UseCase, startField: string, cells: string[][]) => {
-  const sheetColumns = columns.value.slice(columns.value.findIndex((column) => column.field === startField));
+const pasteBlock = (start: UseCase, startColumn: UseCaseColumn, cells: string[][]) => {
+  const sheetColumns = columns.value.slice(columns.value.indexOf(startColumn));
   const isTitleRow = (row: string[]) =>
     row.every((text, index) => text.trim().toLowerCase() === sheetColumns[index]?.title.toLowerCase());
   const body = cells.length > 1 && isTitleRow(cells[0]!) ? cells.slice(1) : cells;
-  const fields = sheetColumns.slice(0, Math.max(...body.map((row) => row.length))).map((column) => column.field);
+  const pastedColumns = sheetColumns.slice(0, Math.max(...body.map((row) => row.length)));
   const tab = magma.activeTab;
   const rowsText = `${body.length} row${body.length > 1 ? 's' : ''}`;
 
@@ -712,21 +661,21 @@ const pasteBlock = (start: UseCase, startField: string, cells: string[][]) => {
   body.forEach((row, rowIndex) => {
     const useCase = magma.getUseCaseByUid(uids[rowIndex]!)!;
     row.forEach((text, columnIndex) => {
-      const field = fields[columnIndex];
-      if (!field) {
+      const column = pastedColumns[columnIndex];
+      if (!column) {
         beyondLastColumn += text.trim() === '' ? 0 : 1;
-      } else if (!isEditable(field) || isLocked(useCase, field) || notApplicable(useCase, field)) {
+      } else if (!canChange(useCase, column)) {
         // calculated or locked: skipped
-      } else if (field === 'id') {
+      } else if (column.kind === 'id') {
         if (text.trim() !== useCase.id) {
           renames.push({ uid: useCase.uid, id: text.trim(), was: useCase.id });
         }
       } else {
-        const read = readPastedValue(field, text, techniqueIds.value);
+        const read = readPastedValue(column, text, techniqueIds.value);
         if ('problem' in read) {
-          problems.push(`${read.problem} (${useCase.id}, ${titleOf(field)})`);
+          problems.push(`${read.problem} (${useCase.id}, ${column.title})`);
         } else {
-          saveValue(useCase, field, read.value);
+          saveValue(useCase, column, read.value);
         }
       }
     });
@@ -752,35 +701,23 @@ const pasteBlock = (start: UseCase, startField: string, cells: string[][]) => {
     problems.push(`${beyondLastColumn} beyond the last column`);
   }
 
-  selectCells({ uid: uids[0]!, field: startField }, { uid: uids.at(-1)!, field: fields.at(-1)! });
+  selectCells({ uid: uids[0]!, field: startColumn.field }, { uid: uids.at(-1)!, field: pastedColumns.at(-1)!.field });
   const title = `Pasted ${rowsText} into ${tab}${added > 0 ? `, ${added} of them new` : ''}.`;
   const more = problems.length > 3 ? `; and ${problems.length - 3} more` : '';
   const leftOut = `${problems.length} value${problems.length > 1 ? 's' : ''} left out: ${problems.slice(0, 3).join('; ')}${more}.`;
   notifyUndoable(title, problems.length > 0 ? leftOut : undefined, () => magma.undo(), UNDO_KEY);
 };
 
-// Fields that are shown but cannot be changed: those of the permanent IN and THR use cases, and a visibility that
-// comes from the use case's ATT&CK technique (unless it is overridden).
-const isLocked = (useCase: UseCase, field: string) =>
-  field === 'visibility'
-    ? useCase.visibilityFromAttackTechnique && !useCase.visibilityFromAttackTechniqueOverride
-    : useCase.permanent;
-
-// The impacts and the risk do not apply to the permanent IN and THR use cases: their cells are hatched in grey, like
-// 'n/a' in the legends, and empty.
-const notApplicable = (useCase: UseCase, field: string) =>
-  !!useCase.permanent && ['inImpact', 'thrImpact', 'outImpact', 'risk'].includes(field);
-
 // A cell that needs attention (a missing parent, a duplicate ID, impacts that do not add up to 100) is light red, with
 // dark red text and a red line inside; the line gives way to the cursor ring and a selection (see the styles).
 const INVALID = 'var(--color-invalid)';
-const needsAttention = (useCase: UseCase, field: string) =>
-  !notApplicable(useCase, field) && getBackgroundColor(useCase, field) === INVALID;
-const cellStyle = (useCase: UseCase, field: string) => {
-  if (notApplicable(useCase, field)) {
+const needsAttention = (useCase: UseCase, column: UseCaseColumn) =>
+  !notApplicable(useCase, column) && getBackgroundColor(useCase, column) === INVALID;
+const cellStyle = (useCase: UseCase, column: UseCaseColumn) => {
+  if (notApplicable(useCase, column)) {
     return { backgroundImage: NOT_DETECTABLE_STYLE.backgroundImage };
   }
-  const backgroundColor = getBackgroundColor(useCase, field);
+  const backgroundColor = getBackgroundColor(useCase, column);
   return backgroundColor === INVALID ? { backgroundColor, color: 'var(--color-invalid-text)' } : { backgroundColor };
 };
 
@@ -801,46 +738,25 @@ const idsOnLevel = computed(() => {
   return levels;
 });
 
-const getBackgroundColor = (useCase: UseCase, field: string) => {
-  if (['inImpact', 'thrImpact', 'outImpact'].includes(field)) {
+const getBackgroundColor = (useCase: UseCase, column: UseCaseColumn) => {
+  if (column.kind === 'percentage' && column.impact) {
     return impactsTotal(useCase) === 100 ? 'white' : INVALID;
   }
-
-  if (field === 'risk') {
+  if (column.kind === 'risk' || useCase.permanent) {
     return 'lightgoldenrodyellow';
   }
-
-  if (useCase.permanent) {
-    return 'lightgoldenrodyellow';
+  if (column.kind === 'percentage' && column.fromTechnique) {
+    return isLocked(useCase, column) ? 'lightgoldenrodyellow' : 'white';
   }
-
-  if (field === 'visibility') {
-    if (useCase.visibilityFromAttackTechnique && !useCase.visibilityFromAttackTechniqueOverride) {
-      return 'lightgoldenrodyellow';
-    } else {
-      return 'white';
-    }
+  if (column.kind === 'id') {
+    return (idCounts.value.get(useCase.id) ?? 0) <= 1 ? 'white' : INVALID;
   }
-
-  if (field === 'id') {
-    const noDuplicateId = (idCounts.value.get(useCase.id) ?? 0) <= 1;
-    if (noDuplicateId) {
-      return 'white';
-    } else {
-      return INVALID;
-    }
-  }
-
-  if (field === 'parentIds') {
+  if (column.kind === 'parent') {
     const parentIds = useCase.parentIds;
     const parentLevel = idsOnLevel.value.get(useCase.level - 1);
     const validParentIds =
       Array.isArray(parentIds) && parentIds.length > 0 && parentIds.every((id) => parentLevel?.has(id) ?? false);
-    if (validParentIds) {
-      return 'white';
-    } else {
-      return INVALID;
-    }
+    return validParentIds ? 'white' : INVALID;
   }
 };
 
@@ -860,8 +776,6 @@ const parentLevelUseCases = computed(() => {
 
   return useCases.filter((useCase) => (idCounts.get(useCase.id) || 0) === 1).sort((a, b) => a.id.localeCompare(b.id));
 });
-
-const formatPercentage = (value: unknown) => Number(value).toFixed(2);
 </script>
 
 <template>
@@ -988,7 +902,7 @@ const formatPercentage = (value: unknown) => Number(value).toFixed(2);
               :data-cell="`${useCase.uid}:${column.field}`"
               :class="[
                 cellClasses({ uid: useCase.uid, field: column.field }),
-                { 'needs-attention': needsAttention(useCase, column.field) },
+                { 'needs-attention': needsAttention(useCase, column) },
                 frozenClass(index),
               ]"
               :style="frozenLeft(index)"
@@ -996,94 +910,83 @@ const formatPercentage = (value: unknown) => Number(value).toFixed(2);
               @mouseenter="(event) => onCellMouseenter({ uid: useCase.uid, field: column.field }, event)"
               @focusin="cellFocused({ uid: useCase.uid, field: column.field })"
             >
-              <!-- Editable fields -->
-              <template v-if="column.editable">
+              <input
+                v-if="column.kind === 'percentage'"
+                type="text"
+                inputmode="decimal"
+                :value="cellText(useCase, column, childCounts)"
+                @input="(event) => updatePercentage(useCase, column, event)"
+                :disabled="isLocked(useCase, column)"
+                :style="cellStyle(useCase, column)"
+              />
+
+              <div
+                v-else-if="column.kind === 'id' || column.kind === 'text'"
+                class="text-field"
+                :class="{ 'left-aligned': column.kind === 'text' && column.multiline }"
+                :style="cellStyle(useCase, column)"
+                @click="($event.currentTarget as HTMLElement).querySelector('textarea')?.focus()"
+              >
+                <!-- data-saved: the ID as it is saved, see undoKeys.ts. -->
+                <textarea
+                  v-if="column.kind === 'id'"
+                  :value="shownId(useCase)"
+                  :class="{ 'id-preview': previewId(useCase) !== null }"
+                  @keydown="(event) => onIdKeydown(useCase, column, event)"
+                  @blur="idDraft = null"
+                  @input="(event) => onIdInput(useCase, column, event)"
+                  @change="(event) => renameUseCase(useCase, event)"
+                  data-field="id"
+                  :data-saved="useCase.id"
+                  :disabled="isLocked(useCase, column)"
+                ></textarea>
+                <textarea
+                  v-else
+                  :value="cellText(useCase, column, childCounts)"
+                  @keydown="(event) => onTextKeydown(column, event)"
+                  @input="(event) => onTextInput(useCase, column, event)"
+                  :data-field="column.field"
+                  :disabled="isLocked(useCase, column)"
+                ></textarea>
+              </div>
+
+              <OptionPicker
+                v-else-if="column.kind === 'parent'"
+                :model-value="useCase.parentIds?.[0]"
+                :options="parentLevelUseCases"
+                noun="use case"
+                clear-hint="Clear the parent use case"
+                :style="cellStyle(useCase, column)"
+                @update:model-value="(id) => updatePicked(useCase, column, [id])"
+              />
+
+              <OptionPicker
+                v-else-if="column.kind === 'technique'"
+                :model-value="useCase.attackTechniqueId"
+                :options="tactics.techniqueOptions"
+                :search="searchTechniques"
+                noun="technique"
+                @update:model-value="(id) => updatePicked(useCase, column, id)"
+              />
+
+              <label v-else-if="column.kind === 'switch'" class="override-toggle" v-hint="column.description">
                 <input
-                  v-if="PERCENTAGE_INPUTS.includes(column.field)"
-                  type="text"
-                  inputmode="decimal"
-                  :value="notApplicable(useCase, column.field) ? '' : fieldValue(useCase, column.field)"
-                  @input="(event) => updatePercentage(useCase, column.field, event)"
-                  :disabled="isLocked(useCase, column.field)"
-                  :style="cellStyle(useCase, column.field)"
+                  type="checkbox"
+                  :checked="useCase.visibilityFromAttackTechniqueOverride"
+                  @change="(event) => updateOverride(useCase, column, event)"
                 />
-
-                <div
-                  v-else-if="TEXT_FIELDS.includes(column.field)"
-                  class="text-field"
-                  :class="{ 'left-aligned': column.field === 'description' }"
-                  :style="cellStyle(useCase, column.field)"
-                  @click="($event.currentTarget as HTMLElement).querySelector('textarea')?.focus()"
-                >
-                  <textarea
-                    :value="shownText(useCase, column.field)"
-                    :class="{ 'id-preview': previewId(useCase, column.field) !== null }"
-                    @keydown="(event) => onTextKeydown(useCase, column.field, event)"
-                    @blur="column.field === 'id' && (idDraft = null)"
-                    @input="(event) => onTextInput(useCase, column.field, event)"
-                    @change="(event) => column.field === 'id' && renameUseCase(useCase, event)"
-                    :data-field="column.field"
-                    :data-saved="column.field === 'id' ? useCase.id : undefined"
-                    :disabled="isLocked(useCase, column.field)"
-                  ></textarea>
-                </div>
-
-                <OptionPicker
-                  v-else-if="column.field === 'parentIds'"
-                  :model-value="useCase.parentIds?.[0]"
-                  :options="parentLevelUseCases"
-                  noun="use case"
-                  clear-hint="Clear the parent use case"
-                  :style="cellStyle(useCase, column.field)"
-                  @update:model-value="(id) => updatePicked(useCase, 'parentIds', [id])"
-                />
-
-                <OptionPicker
-                  v-else-if="column.field === 'attackTechniqueId'"
-                  :model-value="useCase.attackTechniqueId"
-                  :options="tactics.techniqueOptions"
-                  :search="searchTechniques"
-                  noun="technique"
-                  @update:model-value="(id) => updatePicked(useCase, 'attackTechniqueId', id)"
-                />
-
-                <label
-                  v-else-if="column.field === 'visibilityFromAttackTechniqueOverride'"
-                  class="override-toggle"
-                  v-hint="column.description"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="useCase.visibilityFromAttackTechniqueOverride"
-                    @change="(event) => updateOverride(useCase, event)"
-                  />
-                  <span class="toggle-switch" aria-hidden="true"></span>
-                </label>
-              </template>
+                <span class="toggle-switch" aria-hidden="true"></span>
+              </label>
 
               <!-- Calculated fields -->
-              <div v-else-if="column.field === 'L1nrChildren' || column.field === 'L2nrChildren'" class="uneditable">
-                {{ magma.getChildUseCases(useCase).length }}
-              </div>
-
-              <div v-else-if="column.field === 'L1nrGrandChildren'" class="uneditable">
-                {{ magma.getGrandChildUseCases(useCase).length }}
-              </div>
-
-              <div v-else-if="PERCENTAGES_SHOWN.includes(column.field)" class="uneditable">
-                {{ formatPercentage(fieldValue(useCase, column.field)) }}
-              </div>
-
               <input
-                v-else-if="column.field === 'risk'"
-                :value="useCase.permanent ? '' : formatPercentage(useCase.risk || 0)"
-                :style="cellStyle(useCase, column.field)"
+                v-else-if="column.kind === 'risk'"
+                :value="cellText(useCase, column, childCounts)"
+                :style="cellStyle(useCase, column)"
                 disabled
               />
 
-              <template v-else>
-                {{ fieldValue(useCase, column.field) }}
-              </template>
+              <div v-else class="uneditable">{{ cellText(useCase, column, childCounts) }}</div>
             </td>
           </tr>
 

@@ -1,8 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { readPastedValue } from '../pastedValues';
+import { USE_CASE_COLUMNS } from '../useCaseColumns';
 
 const techniques = new Set(['T1071', 'T1566', 'T1566.001']);
-const read = (field: string, text: string) => readPastedValue(field, text, techniques);
+// The column of a field on L3, or else on L1 (the impacts).
+const columnOf = (field: string) =>
+  [...USE_CASE_COLUMNS.L3, ...USE_CASE_COLUMNS.L1].find((column) => column.field === field)!;
+const read = (field: string, text: string) => readPastedValue(columnOf(field), text, techniques);
 
 describe('readPastedValue', () => {
   it('reads percentages as typed or as a spreadsheet shows them: 65, 65%, 72,5, up to 100', () => {
