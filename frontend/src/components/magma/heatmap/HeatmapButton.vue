@@ -176,65 +176,11 @@ const occursInSelectedGroups = () => {
   </TechniqueTooltip>
 </template>
 
+<style scoped src="../../common/techniqueButton.css"></style>
+
 <style scoped>
-/* Like the DeTT&CT matrix buttons (TechniqueButton.vue): an inner red line and an outer ring as variables. */
+/* In the heatmap, a technique is centred in its column (in the DeTT&CT matrix it stays at the left). */
 button {
-  --inner-line: 0 0 transparent;
-  --outer-ring: 0 0 transparent;
-  display: block; /* not on a line of text: Safari places a button's text baseline differently, which shifted the columns */
-  margin-inline: auto; /* centred in its column */
-  margin-top: 0px;
-  margin-bottom: 3px;
-  background-color: var(--color-technique);
-  padding: 1px 2px; /* 2px beside the name (not the browser's 6px), so 14 Enterprise columns fit Full HD */
-  border: 1.5px solid var(--color-control-border);
-  box-shadow: var(--inner-line), var(--outer-ring);
-  border-radius: 4px; /* Slightly rounded corners */
-  transition:
-    transform 0.1s ease,
-    box-shadow 0.1s ease; /* Smooth transition for hover effects */
-  position: relative; /* Ensure the button's stacking context is isolated */
-}
-
-/* Techniques with L3 use cases get a thicker (2.5px) dark border, so a technique with use cases at 0% still stands out
-   from techniques without use cases. The extra 1px is drawn outside the normal border, so the button keeps its size,
-   and the red border of a selected group (below) stays visible inside it. The ring of hover (below) replaces it. */
-button.has-use-cases {
-  border-color: rgb(42, 42, 42);
-  --outer-ring: 0 0 0 1px rgb(42, 42, 42);
-}
-
-button:hover,
-button.pinned,
-button.occurs-in-hovered-groups.pinned {
-  --outer-ring:
-    rgba(0, 0, 0, 0.16) 0px 1px 3px, rgb(51, 51, 51) 0px 0px 0px 2.5px; /* On hover, a dark ring around the button. */
-  z-index: 1001;
-}
-
-/* The techniques of a group hovered in a pinned tooltip: an orange ring, as in the DeTT&CT matrix. */
-button.occurs-in-hovered-groups {
-  --outer-ring: 0px 0px 3px 3px rgba(255, 174, 0, 1);
-}
-
-/* A selected group: a red border with a thin red line inside it, 2px together. */
-button.occurs-in-selected-groups {
-  border-color: red;
-  --inner-line: inset 0 0 0 0.5px red;
-}
-
-/* The name in two lines at most: 125px is the narrowest width at which every ATT&CK v17.1 name fits in two lines (the
-   two 'Multi-Factor Authentication ...' names need it). A longer name in a later version ends in an ellipsis; the
-   tooltip shows it in full. */
-.buttontext {
-  display: -webkit-box;
-  width: 125px;
-  height: 24px;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  font-size: 10.5px;
-  text-align: center;
+  margin-inline: auto;
 }
 </style>

@@ -222,3 +222,45 @@ a {
   border-radius: 5px;
   background-color: white;
 }
+
+/* A switch, on or off: a rounded track with a white knob that slides, right after its checkbox, which is hidden. Used by
+   the switches of the control boxes (SelectionTool.vue, HeatmapUseCaseSwitch.vue) at 28×16 and by Override in the
+   sheets at 36×20 (UseCaseTable.css): the size is set with --switch-width and --switch-height. With the keys, the switch
+   gets a ring. */
+.switch {
+  --switch-width: 28px;
+  --switch-height: 16px;
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  border-radius: var(--switch-height);
+  background-color: var(--color-switch-off);
+  transition: 0.4s;
+}
+
+.switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(var(--switch-height) - 4px);
+  height: calc(var(--switch-height) - 4px);
+  border-radius: 50%;
+  background-color: white;
+  transition: 0.4s;
+}
+
+input:checked + .switch {
+  background-color: var(--color-switch-on);
+}
+
+input:checked + .switch::before {
+  transform: translateX(calc(var(--switch-width) - var(--switch-height)));
+}
+
+input:focus-visible + .switch {
+  outline: 2px solid var(--color-switch-on);
+  outline-offset: 1px;
+}

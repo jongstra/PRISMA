@@ -420,7 +420,7 @@ const parentLevelUseCases = computed(() => {
                   :checked="useCase.visibilityFromAttackTechniqueOverride"
                   @change="(event) => changeValue(useCase, column, (event.target as HTMLInputElement).checked)"
                 />
-                <span class="toggle-switch" aria-hidden="true"></span>
+                <span class="switch" aria-hidden="true"></span>
               </label>
 
               <!-- Calculated fields -->

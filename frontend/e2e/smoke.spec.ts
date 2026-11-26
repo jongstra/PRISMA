@@ -160,7 +160,7 @@ test('the heatmap switch "with use case" only shows the techniques with use case
   const middles = await page.locator('.heatmap-controls').evaluate((panel) =>
     [
       ...panel.querySelectorAll(
-        '.control-label > span:first-child, span.control-label, .switch-text, .switch, .toggle-switch, .search-box.compact, .clear-icon',
+        '.control-label > span:first-child, span.control-label, .switch-text, .switch, .search-box.compact, .clear-icon',
       ),
     ].map((element) => {
       const { top, height } = element.getBoundingClientRect();
@@ -278,7 +278,7 @@ test('the matrix fills the window below the controls and scrolls itself, with th
     return Math.round(box.y + box.height);
   };
   // Above every column its name, then its number of techniques and its visibility in a chip on one line.
-  await expect(page.locator('.column-header .visibility-chip')).toHaveCount(14);
+  await expect(page.locator('.column-header .tactic-chip')).toHaveCount(14);
   await expect(page.locator('.button-column-stats').first()).toHaveText(/^10 techniques\s*0%$/);
   // The page does not scroll: the matrix reaches to 8px above the bottom of the window.
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
@@ -299,7 +299,7 @@ test('the matrix fills the window below the controls and scrolls itself, with th
   await openPage(page, 'MaGMa');
   await openTab(page, 'Heatmap');
   expect(await bottom(page.locator('.heatmap-container'))).toBe(892);
-  await expect(page.locator('.column-header .score-chip')).toHaveCount(14);
+  await expect(page.locator('.column-header .tactic-chip')).toHaveCount(14);
   await expect(page.locator('.button-column-stats').first()).toHaveText(/^10 techniques\s*0%$/);
 
   // In a phone-sized window the page scrolls as before.

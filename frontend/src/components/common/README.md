@@ -15,6 +15,7 @@ Components and helpers that several pages use.
 | [`ControlBox.vue`](ControlBox.vue) | A box in a control panel: a label, optionally a value, and the control |
 | [`ControlPanel.vue`](ControlPanel.vue) | The grey frame with the control boxes, on the DeTT&CT page and the MaGMa heatmap |
 | [`hint.ts`](hint.ts) | `v-hint`: a short explanation that appears shortly after the mouse comes on an element, such as a column header |
+| [`MatrixColumn.vue`](MatrixColumn.vue) | A tactic column of the DeTT&CT matrix and the MaGMa heatmap: the name, number of techniques and chip, frozen at the top, and its techniques below |
 | [`notDetectableStyle.ts`](notDetectableStyle.ts) | Striped style for techniques without data components, in the matrix and its legend |
 | [`notify.ts`](notify.ts) | A short message at the top right for an action that went well, such as loading a file, or that can be undone, with an Undo button |
 | [`PageScrollbar.vue`](PageScrollbar.vue) | The page's scroll bar: a thin translucent bar over the right edge, instead of the browser's |
@@ -25,6 +26,7 @@ Components and helpers that several pages use.
 | [`selectionSearch.ts`](selectionSearch.ts) | Which items the list of a selection tool suggests: all that are not selected yet, narrowed by the typed text |
 | [`SelectionTool.vue`](SelectionTool.vue) | Selects groups or data components, on the DeTT&CT page and the MaGMa heatmap |
 | [`splitHint.ts`](splitHint.ts) | The pink hint on a chart row with a bar in several parts, such as "77 techniques + 220 sub-techniques" |
+| [`techniqueButton.css`](techniqueButton.css) | The look of a technique in the DeTT&CT matrix and the MaGMa heatmap, with its states: under the mouse, pinned, use cases, groups and data components |
 | [`TechniqueTag.vue`](TechniqueTag.vue) | A group or data component in a technique's tooltip: white, red or green with a check mark when selected, a purple dot when in use |
 | [`TechniqueTooltip.vue`](TechniqueTooltip.vue) | The tooltip of a technique in the DeTT&CT matrix and the MaGMa heatmap: a light card with the name and ID in an indigo title strip |
 | [`tooltipPlacement.ts`](tooltipPlacement.ts) | Where a technique's tooltip goes: next to its button, inside the window |

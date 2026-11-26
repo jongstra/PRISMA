@@ -60,6 +60,16 @@ Three agreements keep it this way:
 
 **Example: loading a MaGMa file.** The **Load MaGMa YAML** button (`SheetTabs.vue`) reads and checks the file with `io/`, asks before replacing use cases, and hands them to the store (`stores/magma.ts`). The store recalculates everything with `domain/magma/calculations.ts`, and the sheets, heatmap and charts update by themselves.
 
+### Code conventions
+
+Five habits keep the code easy to read and change:
+
+- **No file past 1,000 lines.** Split it before it gets there: a component into composables (`use…` files) or smaller components, and its styles into a file of their own, as the sheets do (`components/magma/UseCaseTable.vue`).
+- **How a column of the sheets behaves comes from its kind**, not from checks on its field name. Each column has a kind (`components/magma/useCaseColumns.ts`), and the rules per kind are in one place (`cellRules.ts`, `pastedValues.ts`). A new column gets a kind; a new kind gets its case in those rules.
+- **What follows from other data is worked out, not stored.** For example, whether a visibility comes from the ATT&CK technique follows from the technique and the Override switch (`domain/magma/useCase.ts`), so it cannot go out of date.
+- **A look that repeats is written once:** the switches (`.switch` in `assets/main.css`, in two sizes), a technique in the matrix and the heatmap (`components/common/techniqueButton.css`), and their tactic columns (`components/common/MatrixColumn.vue`).
+- **Imports point down the layers.** Components use stores, `domain/` and `io/`; stores use `domain/` and `io/`; `io/` and `domain/` use neither a store nor a component. Types live in the lowest layer that uses them, such as the use case in `domain/magma/useCase.ts`.
+
 ## The tools (`tools/`)
 
 | Tool | When to use it |

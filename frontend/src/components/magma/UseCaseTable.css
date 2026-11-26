@@ -415,7 +415,7 @@ button.remove-button {
   flex: 0 0 48px;
 }
 
-/* The override: a switch (the same look as the toggles of SelectionTool.vue), and the whole cell can be clicked. */
+/* The override: a switch (.switch in main.css), bigger than those of the control boxes, and the whole cell can be clicked. */
 .override-toggle {
   display: flex;
   justify-content: center;
@@ -437,33 +437,14 @@ button.remove-button {
   outline: -webkit-focus-ring-color auto 1px;
 }
 
-.toggle-switch {
-  position: relative;
-  width: 36px;
-  height: 20px;
-  background-color: var(--color-switch-off);
-  border-radius: 34px;
-  transition: 0.4s;
+.override-toggle .switch {
+  --switch-width: 36px;
+  --switch-height: 20px;
 }
 
-.toggle-switch::before {
-  position: absolute;
-  content: '';
-  width: 16px;
-  height: 16px;
-  left: 2px;
-  bottom: 2px;
-  background-color: white;
-  border-radius: 50%;
-  transition: 0.4s;
-}
-
-.override-toggle input:checked + .toggle-switch {
-  background-color: var(--color-switch-on);
-}
-
-.override-toggle input:checked + .toggle-switch::before {
-  transform: translateX(16px);
+/* The cell has the ring (above), not the switch. */
+.override-toggle input:focus-visible + .switch {
+  outline: none;
 }
 
 /* The ID, name, description and data source: centred vertically (and all but the description also horizontally, like

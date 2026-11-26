@@ -135,6 +135,6 @@ const matrixArea = useScrollArea(matrix);
 .button-columns {
   flex: 1; /* Allow components to grow and take up available space */
   width: auto; /* Allow components to take their natural width */
-  margin-right: 3px; /* 3px between the columns, so 14 Enterprise columns fit Full HD (TacticColumn.vue) */
+  margin-right: 3px; /* 3px between the columns, so 14 Enterprise columns fit Full HD (MatrixColumn.vue) */
 }
 </style>

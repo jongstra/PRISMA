@@ -8,9 +8,9 @@ Components of the DeTT&CT page: the ATT&CK matrix with visibility, and its filte
 | [`controlValues.ts`](controlValues.ts) | The texts of the controls: the slider values and what the platforms filter lets through |
 | [`FileUploadButtonYaml.vue`](FileUploadButtonYaml.vue) | Loads a DeTT&CT data source file |
 | [`SearchBar.vue`](SearchBar.vue) | Searches techniques by name or ID |
-| [`TacticColumn.vue`](TacticColumn.vue) | One tactic column of the matrix |
+| [`TacticColumn.vue`](TacticColumn.vue) | One tactic column of the matrix (see `common/MatrixColumn.vue`), with the tactic's visibility in its chip |
 | [`TechniqueAttributeFilter.vue`](TechniqueAttributeFilter.vue) | Filters techniques by platform |
-| [`TechniqueButton.vue`](TechniqueButton.vue) | One technique in the matrix, with its tooltip |
+| [`TechniqueButton.vue`](TechniqueButton.vue) | One technique in the matrix, with its tooltip (its look: `common/techniqueButton.css`) |
 | [`TechniqueTotalOccurrenceFilterBinned.vue`](TechniqueTotalOccurrenceFilterBinned.vue) | Filters techniques by how often they are used |
 | [`TechniqueVisibilityPercentageFilter.vue`](TechniqueVisibilityPercentageFilter.vue) | Filters techniques by visibility percentage |
 | [`visibilityExplanation.ts`](visibilityExplanation.ts) | How a visibility percentage comes about, for the hints of a technique's tooltip and of a tactic's visibility chip |

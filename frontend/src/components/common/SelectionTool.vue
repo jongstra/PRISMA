@@ -127,7 +127,7 @@ const onlyShowSelected = computed<boolean>({
       <template v-if="selectedItems.length">
         <label class="toggle-label" v-hint="toggleTitle">
           <input type="checkbox" v-model="onlyShowSelected" />
-          <span class="toggle-switch"></span>
+          <span class="switch"></span>
         </label>
         <button
           type="button"
@@ -364,7 +364,8 @@ button:hover {
   display: none;
 }
 
-/* The switch: as big as the one of the heatmap's Techniques box (HeatmapUseCaseSwitch.vue). */
+/* The switch that shows only the selected items (.switch in main.css): as big as the one of the heatmap's Techniques box
+   (HeatmapUseCaseSwitch.vue). */
 .toggle-label {
   position: relative;
   display: block;
@@ -373,40 +374,10 @@ button:hover {
   height: 16px;
 }
 
-.toggle-switch {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 28px;
-  height: 16px;
-  background-color: var(--color-switch-off);
-  border-radius: 34px;
-  transition: 0.4s;
-}
-
-.toggle-switch:before {
-  position: absolute;
-  content: '';
-  height: 12px;
-  width: 12px;
-  left: 2px;
-  bottom: 2px;
-  background-color: white;
-  border-radius: 50%;
-  transition: 0.4s;
-}
-
 .toggle-label input {
+  position: absolute;
   opacity: 0;
   width: 0;
   height: 0;
-}
-
-.toggle-label input:checked + .toggle-switch {
-  background-color: var(--color-switch-on);
-}
-
-.toggle-label input:checked + .toggle-switch:before {
-  transform: translateX(12px);
 }
 </style>
