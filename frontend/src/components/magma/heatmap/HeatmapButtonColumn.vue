@@ -86,17 +86,19 @@ const chip = computed(() => {
 
 /* The tactic name and its numbers stay at the top of the matrix while it scrolls down (useScrollArea.ts), on white over
    the techniques, with a line and a soft shadow below them once the matrix is scrolled. The header reaches over the 3px
-   between the columns, so the line runs through. */
+   between the columns, so the line runs through. Before the matrix is scrolled, nothing is under the header but the
+   ring of a technique in the top row (under the mouse, or with its tooltip pinned), which reaches 5px above the
+   technique: the header has no background then, so the ring shows in full. */
 .column-header {
   position: sticky;
   top: 0;
   z-index: 1002; /* above a technique under the mouse (1001) */
   margin-right: -3px;
   padding-right: 3px;
-  background-color: white;
 }
 
 .scrolled .column-header {
+  background-color: white;
   box-shadow:
     0 1px 0 var(--color-header-line),
     0 5px 4px -3px rgba(0, 0, 0, 0.18);
