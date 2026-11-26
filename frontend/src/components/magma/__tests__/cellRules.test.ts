@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { canChange, cellText, emptyValue, sortValue } from '../cellRules';
+import { canChange, cellState, cellText, emptyValue, indexIds, sortValue } from '../cellRules';
 import { USE_CASE_COLUMNS, type SheetLevel } from '../useCaseColumns';
 import type { UseCase } from '@/stores/magma';
 
@@ -76,5 +76,41 @@ describe('emptyValue', () => {
     expect(emptyValue(column('L3', 'visibilityFromAttackTechniqueOverride'))).toBe(false);
     expect(emptyValue(column('L3', 'id'))).toBeNull();
     expect(emptyValue(column('L3', 'weight'))).toBeNull();
+  });
+});
+
+describe('cellState', () => {
+  const parent: UseCase = { domain, uid: 'uc', id: 'UC-1', name: '', description: '', level: 2, parentIds: ['DOS-1'] };
+  const ids = indexIds([cumulativeIn, businessRisk, parent, rule]);
+
+  it('hatches what does not apply, and marks impacts that do not add up to 100', () => {
+    expect(cellState(cumulativeIn, column('L1', 'inImpact'), ids)).toBe('not-applicable');
+    expect(cellState(cumulativeIn, column('L1', 'risk'), ids)).toBe('not-applicable');
+    const impacts = { inImpact: 20, thrImpact: 30, outImpact: 50 };
+    expect(cellState({ ...businessRisk, ...impacts }, column('L1', 'inImpact'), ids)).toBe('normal');
+    expect(cellState({ ...businessRisk, ...impacts, outImpact: 40 }, column('L1', 'outImpact'), ids)).toBe(
+      'needs-attention',
+    );
+  });
+
+  it('shows calculated cells, IN and THR and a visibility from the technique as locked', () => {
+    expect(cellState(businessRisk, column('L1', 'risk'), ids)).toBe('locked');
+    expect(cellState(businessRisk, column('L1', 'weight'), ids)).toBe('locked');
+    expect(cellState(businessRisk, column('L1', 'L1nrChildren'), ids)).toBe('locked');
+    expect(cellState(cumulativeIn, column('L1', 'name'), ids)).toBe('locked');
+    expect(cellState(rule, column('L3', 'visibility'), ids)).toBe('locked');
+    expect(cellState({ ...rule, visibilityFromAttackTechniqueOverride: true }, column('L3', 'visibility'), ids)).toBe(
+      'normal',
+    );
+  });
+
+  it('marks a duplicate ID, but not on IN or THR, and a parent that is missing or on the wrong level', () => {
+    const twice = indexIds([cumulativeIn, { ...businessRisk, id: 'IN' }, rule, { ...rule, uid: 'copy' }]);
+    expect(cellState(rule, column('L3', 'id'), twice)).toBe('needs-attention');
+    expect(cellState(cumulativeIn, column('L1', 'id'), twice)).toBe('locked');
+    expect(cellState(rule, column('L3', 'id'), ids)).toBe('normal');
+    expect(cellState(rule, column('L3', 'parentIds'), ids)).toBe('normal');
+    expect(cellState({ ...rule, parentIds: ['DOS-1'] }, column('L3', 'parentIds'), ids)).toBe('needs-attention');
+    expect(cellState({ ...rule, parentIds: [] }, column('L3', 'parentIds'), ids)).toBe('needs-attention');
   });
 });

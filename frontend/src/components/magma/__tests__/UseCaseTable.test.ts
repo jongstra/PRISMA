@@ -108,43 +108,34 @@ describe('UseCaseTable', () => {
     const useCase = magma.L1UseCases(domain).at(-1)!;
     magma.updateUseCase(useCase.uid, { inImpact: 50, thrImpact: 20, outImpact: 30 } as never, domain);
     await table.vm.$nextTick();
-    expect(cell(2, 'IN Impact').find('input').element.style.backgroundColor).toBe('white');
+    expect(cell(2, 'IN Impact').classes()).toContain('normal');
     magma.updateUseCase(useCase.uid, { outImpact: 40 } as never, domain);
     await table.vm.$nextTick();
-    const impact = cell(2, 'IN Impact').find('input').element;
-    expect([impact.style.backgroundColor, impact.style.color]).toEqual([
-      'var(--color-invalid)',
-      'var(--color-invalid-text)',
-    ]);
+    expect(cell(2, 'IN Impact').classes()).toContain('needs-attention'); // light red, see the styles
   });
 
   it('marks an ID that occurs twice in the domain red, and white again once it is unique', async () => {
     const { table, magma, cell } = await showTable('L1');
     magma.addNewUseCase(1, domain);
     await table.vm.$nextTick();
-    const idColour = (row: number) =>
-      (cell(row, 'ID').find('.text-field').element as HTMLElement).style.backgroundColor;
+    const idState = (row: number) => cell(row, 'ID').classes().includes('needs-attention');
     const [first, second] = magma.L1UseCases(domain).slice(-2) as [UseCase, UseCase];
-    expect([idColour(2), idColour(3)]).toEqual(['white', 'white']);
+    expect([idState(2), idState(3)]).toEqual([false, false]);
     second.id = first.id;
     await table.vm.$nextTick();
-    expect([idColour(2), idColour(3)]).toEqual(['var(--color-invalid)', 'var(--color-invalid)']);
+    expect([idState(2), idState(3)]).toEqual([true, true]);
     second.id = 'NEW-1';
     await table.vm.$nextTick();
-    expect([idColour(2), idColour(3)]).toEqual(['white', 'white']);
+    expect([idState(2), idState(3)]).toEqual([false, false]);
   });
 
   it('hatches the impacts and the risk of IN and THR in grey, without a value: they do not apply', async () => {
     const { cell } = await showTable('L1');
     for (const header of ['IN Impact', 'THR Impact', 'OUT Impact', 'Risk']) {
       const input = cell(0, header).find('input').element as HTMLInputElement;
-      expect([header, input.style.backgroundImage.startsWith('repeating-linear-gradient'), input.value]).toEqual([
-        header,
-        true,
-        '',
-      ]);
+      expect([header, cell(0, header).classes().includes('not-applicable'), input.value]).toEqual([header, true, '']);
     }
-    expect((cell(2, 'IN Impact').find('input').element as HTMLInputElement).style.backgroundImage).toBe('');
+    expect(cell(2, 'IN Impact').classes()).not.toContain('not-applicable');
   });
 
   it('lets the visibility of an L3 use case be edited, unless it comes from its technique', async () => {
@@ -176,14 +167,13 @@ describe('UseCaseTable', () => {
     const { magma, cell } = await showTable('L2');
     const field = () => cell(0, 'Parent Use Case');
     expect(field().find('.current').text()).toBe('None');
-    expect((field().find('.option-picker').element as HTMLElement).style.backgroundColor).toBe('var(--color-invalid)');
-    expect(field().classes()).toContain('needs-attention'); // with a red line inside, see the styles
+    expect(field().classes()).toContain('needs-attention'); // light red with a red line inside, see the styles
     await field().find('.current').trigger('click');
     await field().find('input').setValue('THR');
     await field().find('input').trigger('keydown', { key: 'Enter' });
     expect(magma.L2UseCases(domain)[0].parentIds).toEqual(['THR']);
     expect(field().find('.current').text()).toBe('THR Cumulative THROUGH risk');
-    expect((field().find('.option-picker').element as HTMLElement).style.backgroundColor).toBe('white');
+    expect(field().classes()).toContain('normal');
     await field().find('.clear').trigger('click');
     expect(magma.L2UseCases(domain)[0].parentIds).toEqual(['none']);
   });
@@ -192,14 +182,14 @@ describe('UseCaseTable', () => {
     const { table, magma, cell } = await showTable('L3');
     magma.addNewUseCase(2, domain);
     const rule = magma.L3UseCases(domain)[0]!;
-    const colour = async (parentIds: string[]) => {
+    const needsAttention = async (parentIds: string[]) => {
       rule.parentIds = parentIds;
       await table.vm.$nextTick();
-      return (cell(0, 'Parent Use Case').find('.option-picker').element as HTMLElement).style.backgroundColor;
+      return cell(0, 'Parent Use Case').classes().includes('needs-attention');
     };
-    expect(await colour(['IN'])).toBe('var(--color-invalid)'); // an L1 use case
-    expect(await colour([magma.L2UseCases(domain)[0]!.id])).toBe('white');
-    expect(await colour([])).toBe('var(--color-invalid)');
+    expect(await needsAttention(['IN'])).toBe(true); // an L1 use case
+    expect(await needsAttention([magma.L2UseCases(domain)[0]!.id])).toBe(false);
+    expect(await needsAttention([])).toBe(true);
   });
 
   it('explains every column, and the delete buttons, when hovering', async () => {

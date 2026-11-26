@@ -41,6 +41,9 @@ export type UseCaseColumn = ColumnBase &
 export const isEditable = (column: UseCaseColumn) =>
   column.kind !== 'count' && column.kind !== 'calculated' && column.kind !== 'risk';
 
+/** Whether a column holds text of several lines: the description. Its text is aligned left. */
+export const isMultiline = (column: UseCaseColumn) => column.kind === 'text' && !!column.multiline;
+
 /** Whether a column holds text of one line: Enter ends editing (as in a spreadsheet), and line breaks become spaces. */
 export const isSingleLine = (column: UseCaseColumn) =>
   column.kind === 'id' || (column.kind === 'text' && !column.multiline);

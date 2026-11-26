@@ -1,8 +1,9 @@
-// How a cell of a sheet behaves, from the kind of its column (see useCaseColumns.ts): whether it can be changed, what it
-// sorts by, its text as shown and copied, and what a cut leaves in it.
+// How a cell of a sheet behaves, from the kind of its column (see useCaseColumns.ts): whether it can be changed, its
+// state (the colour of the cell), what it sorts by, its text as shown and copied, and what a cut leaves in it.
 
 import type { UseCase } from '@/stores/magma';
 import type { ChildCount } from '@/domain/magma/hierarchy';
+import { impactsTotal } from '@/domain/magma/validation';
 import { isEditable, type UseCaseColumn } from './useCaseColumns';
 import type { SortValue } from './useCaseSort';
 
@@ -34,6 +35,62 @@ export const isLocked = (useCase: UseCase, column: UseCaseColumn) =>
 /** Whether the sheet can change a cell: a change, cut or paste skips the others. */
 export const canChange = (useCase: UseCase, column: UseCaseColumn) =>
   isEditable(column) && !isLocked(useCase, column) && !notApplicable(useCase, column);
+
+/** The IDs of the use cases of a domain, for the checks of a cell: how often each ID occurs, and the IDs on each level. */
+export interface IdIndex {
+  counts: Map<string, number>;
+  onLevel: Map<number, Set<string>>;
+}
+
+/** How often each ID occurs among the use cases. */
+export function countIds(useCases: { id: string }[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { id } of useCases) {
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * The IDs of the use cases of a domain, indexed once per redraw rather than once per cell, so typing stays immediate in
+ * a sheet of 1,000 rules.
+ */
+export function indexIds(useCases: UseCase[]): IdIndex {
+  const onLevel = new Map<number, Set<string>>();
+  for (const useCase of useCases) {
+    onLevel.set(useCase.level, (onLevel.get(useCase.level) ?? new Set()).add(useCase.id));
+  }
+  return { counts: countIds(useCases), onLevel };
+}
+
+/**
+ * The state of a cell, which its colour shows (see the styles of UseCaseTable.vue): it does not apply (hatched in grey),
+ * it needs attention (light red: impacts that do not add up to 100, a duplicate ID, a missing parent or one on the wrong
+ * level), it is calculated or cannot be changed (yellow), or it is a normal cell.
+ */
+export type CellState = 'not-applicable' | 'needs-attention' | 'locked' | 'normal';
+
+export function cellState(useCase: UseCase, column: UseCaseColumn, ids: IdIndex): CellState {
+  if (notApplicable(useCase, column)) {
+    return 'not-applicable';
+  }
+  if (column.kind === 'percentage' && column.impact) {
+    return impactsTotal(useCase) === 100 ? 'normal' : 'needs-attention';
+  }
+  if (!isEditable(column) || isLocked(useCase, column)) {
+    return 'locked';
+  }
+  if (column.kind === 'id') {
+    return (ids.counts.get(useCase.id) ?? 0) <= 1 ? 'normal' : 'needs-attention';
+  }
+  if (column.kind === 'parent') {
+    const parentLevel = ids.onLevel.get(useCase.level - 1);
+    const parentIds = useCase.parentIds ?? [];
+    const valid = parentIds.length > 0 && parentIds.every((id) => parentLevel?.has(id) ?? false);
+    return valid ? 'normal' : 'needs-attention';
+  }
+  return 'normal';
+}
 
 const childCount = (useCase: UseCase, column: { of: keyof ChildCount }, counts: ChildCounts) =>
   counts.get(useCase.uid)?.[column.of] ?? 0;

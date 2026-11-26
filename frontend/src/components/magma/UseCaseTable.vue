@@ -5,8 +5,18 @@ import Swal from 'sweetalert2';
 import { computed, nextTick, ref, watch } from 'vue';
 import { magmaStore, type UseCase } from '@/stores/magma';
 import { tacticsStore } from '@/stores/tactics';
-import { USE_CASE_COLUMNS, isSingleLine, type UseCaseColumn, type SheetLevel } from './useCaseColumns';
-import { canChange, cellText, emptyValue, isLocked, notApplicable, sortValue, type CellValue } from './cellRules';
+import { USE_CASE_COLUMNS, isMultiline, isSingleLine, type UseCaseColumn, type SheetLevel } from './useCaseColumns';
+import {
+  canChange,
+  cellState,
+  cellText,
+  countIds,
+  emptyValue,
+  indexIds,
+  isLocked,
+  sortValue,
+  type CellValue,
+} from './cellRules';
 import { childCounts as countChildren } from '@/domain/magma/hierarchy';
 import OptionPicker from './OptionPicker.vue';
 import { searchTechniques } from './optionSearch';
@@ -22,7 +32,6 @@ import { frozenLefts, frozenWidth } from './frozenColumns';
 import { useCellSelection } from './useCellSelection';
 import type { Cell } from './cellSelection';
 import { letteredIds } from '@/domain/magma/letteredIds';
-import { impactsTotal } from '@/domain/magma/validation';
 import { formatCopiedCells, parseCopiedCells } from './copiedCells';
 import { readPastedValue } from './pastedValues';
 import { growDirection, keyDirection, nextCell, type FieldState } from './cellNavigation';
@@ -33,10 +42,11 @@ const tactics = tacticsStore();
 const columns = computed(() => USE_CASE_COLUMNS[magma.activeTab as SheetLevel]);
 // The column of a field on this sheet (a selection and the cells name their columns by field).
 const columnOf = computed(() => new Map<string, UseCaseColumn>(columns.value.map((column) => [column.field, column])));
-// The child and grandchild counts of the use cases of the domain, for the count columns of L1 and L2.
-const childCounts = computed(() =>
-  countChildren(magma.useCases.filter((useCase) => useCase.domain === tactics.domain)),
-);
+const domainUseCases = computed(() => magma.useCases.filter((useCase) => useCase.domain === tactics.domain));
+// The child and grandchild counts of the use cases of the domain, for the count columns of L1 and L2, and their IDs, for
+// a duplicate ID and a parent that does not exist on the level above (see cellState).
+const childCounts = computed(() => countChildren(domainUseCases.value));
+const idIndex = computed(() => indexIds(domainUseCases.value));
 
 // Each sheet is as wide as its columns (the delete column, the columns of useCaseColumns.ts, and the 2px between the cells
 // and at both ends), so the columns the sheets share are equally wide on each sheet, whatever the width of the window.
@@ -186,7 +196,7 @@ const onSheetKeydown = (event: KeyboardEvent) => {
   const text = target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type === 'text');
   const state: FieldState = text
     ? {
-        kind: column?.kind === 'text' && column.multiline ? 'multiline' : 'text',
+        kind: column && isMultiline(column) ? 'multiline' : 'text',
         start: target.selectionStart ?? 0,
         end: target.selectionEnd ?? 0,
         length: target.value.length,
@@ -353,22 +363,16 @@ watch(bottomLeft, async () => {
   placeLabel();
 });
 
-// The averages in the row below the L1 sheet.
-const averages = computed(() => {
+// The row below the L1 sheet: the average of each calculated column, with its label in the description (the column of
+// several lines), and nothing below the other columns.
+const average = (field: 'visibility' | 'implementation' | 'effectiveness' | 'weight' | 'potential') => {
   const data = useCases.value;
-  if (data.length === 0) {
-    return {};
-  }
-  const average = (field: 'visibility' | 'implementation' | 'effectiveness' | 'weight' | 'potential') =>
-    (data.reduce((sum, useCase) => sum + (Number(useCase[field]) || 0), 0) / data.length).toFixed(2);
-  return {
-    visibility: average('visibility'),
-    implementation: average('implementation'),
-    effectiveness: average('effectiveness'),
-    weight: average('weight'),
-    potential: average('potential'),
-  };
-});
+  return data.length === 0
+    ? ''
+    : (data.reduce((sum, useCase) => sum + (Number(useCase[field]) || 0), 0) / data.length).toFixed(2);
+};
+const averageText = (column: UseCaseColumn) =>
+  isMultiline(column) ? 'Averages →' : column.kind === 'calculated' ? average(column.field) : null;
 
 // Adds empty use cases at the bottom of the sheet: one, or 5 or 10 at once (as one undo step).
 const addUseCases = (count: number) => {
@@ -708,58 +712,6 @@ const pasteBlock = (start: UseCase, startColumn: UseCaseColumn, cells: string[][
   notifyUndoable(title, problems.length > 0 ? leftOut : undefined, () => magma.undo(), UNDO_KEY);
 };
 
-// A cell that needs attention (a missing parent, a duplicate ID, impacts that do not add up to 100) is light red, with
-// dark red text and a red line inside; the line gives way to the cursor ring and a selection (see the styles).
-const INVALID = 'var(--color-invalid)';
-const needsAttention = (useCase: UseCase, column: UseCaseColumn) =>
-  !notApplicable(useCase, column) && getBackgroundColor(useCase, column) === INVALID;
-const cellStyle = (useCase: UseCase, column: UseCaseColumn) => {
-  if (notApplicable(useCase, column)) {
-    return { backgroundImage: NOT_DETECTABLE_STYLE.backgroundImage };
-  }
-  const backgroundColor = getBackgroundColor(useCase, column);
-  return backgroundColor === INVALID ? { backgroundColor, color: 'var(--color-invalid-text)' } : { backgroundColor };
-};
-
-// How often each ID occurs in the domain, for a duplicate ID, and the IDs on each level, for a parent that does not exist
-// on the level above: counted once per redraw, not once per cell, so typing stays immediate in a sheet of 1,000 rules.
-const idCounts = computed(() => {
-  const counts = new Map<string, number>();
-  for (const id of magma.getAllIds(tactics.domain)) {
-    counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
-  return counts;
-});
-const idsOnLevel = computed(() => {
-  const levels = new Map<number, Set<string>>();
-  for (const useCase of magma.useCases.filter((candidate) => candidate.domain === tactics.domain)) {
-    levels.set(useCase.level, (levels.get(useCase.level) ?? new Set()).add(useCase.id));
-  }
-  return levels;
-});
-
-const getBackgroundColor = (useCase: UseCase, column: UseCaseColumn) => {
-  if (column.kind === 'percentage' && column.impact) {
-    return impactsTotal(useCase) === 100 ? 'white' : INVALID;
-  }
-  if (column.kind === 'risk' || useCase.permanent) {
-    return 'lightgoldenrodyellow';
-  }
-  if (column.kind === 'percentage' && column.fromTechnique) {
-    return isLocked(useCase, column) ? 'lightgoldenrodyellow' : 'white';
-  }
-  if (column.kind === 'id') {
-    return (idCounts.value.get(useCase.id) ?? 0) <= 1 ? 'white' : INVALID;
-  }
-  if (column.kind === 'parent') {
-    const parentIds = useCase.parentIds;
-    const parentLevel = idsOnLevel.value.get(useCase.level - 1);
-    const validParentIds =
-      Array.isArray(parentIds) && parentIds.length > 0 && parentIds.every((id) => parentLevel?.has(id) ?? false);
-    return validParentIds ? 'white' : INVALID;
-  }
-};
-
 // The use cases one level up that can be chosen as parent, sorted by ID. IDs that occur more than once are left out.
 const parentLevelUseCases = computed(() => {
   const useCases =
@@ -769,12 +721,8 @@ const parentLevelUseCases = computed(() => {
         ? magma.L1UseCases(tactics.domain)
         : [];
 
-  const idCounts = new Map<string, number>();
-  useCases.forEach((useCase) => {
-    idCounts.set(useCase.id, (idCounts.get(useCase.id) || 0) + 1);
-  });
-
-  return useCases.filter((useCase) => (idCounts.get(useCase.id) || 0) === 1).sort((a, b) => a.id.localeCompare(b.id));
+  const counts = countIds(useCases);
+  return useCases.filter((useCase) => counts.get(useCase.id) === 1).sort((a, b) => a.id.localeCompare(b.id));
 });
 </script>
 
@@ -810,7 +758,7 @@ const parentLevelUseCases = computed(() => {
         border="1"
         class="fixed-table"
         :class="{ selecting: dragging }"
-        :style="{ width: `${sheetWidth}px` }"
+        :style="{ width: `${sheetWidth}px`, '--pattern-not-applicable': NOT_DETECTABLE_STYLE.backgroundImage }"
         @paste="onPaste"
         @copy="onCopyOrCut"
         @cut="onCopyOrCut"
@@ -842,7 +790,6 @@ const parentLevelUseCases = computed(() => {
               @click="confirmRemoveUseCaseLevel()"
               @mouseenter="markForDelete(rows.filter((useCase) => !useCase.permanent))"
               @mouseleave="markForDelete([])"
-              style="background-color: #e73030; color: white; cursor: pointer"
             >
               <!-- The button lets Tab and Enter reach it; its click goes on to the header cell (header-button). -->
               <button type="button" class="header-button" aria-label="Delete all use cases of this sheet">
@@ -902,7 +849,7 @@ const parentLevelUseCases = computed(() => {
               :data-cell="`${useCase.uid}:${column.field}`"
               :class="[
                 cellClasses({ uid: useCase.uid, field: column.field }),
-                { 'needs-attention': needsAttention(useCase, column) },
+                cellState(useCase, column, idIndex),
                 frozenClass(index),
               ]"
               :style="frozenLeft(index)"
@@ -917,14 +864,12 @@ const parentLevelUseCases = computed(() => {
                 :value="cellText(useCase, column, childCounts)"
                 @input="(event) => updatePercentage(useCase, column, event)"
                 :disabled="isLocked(useCase, column)"
-                :style="cellStyle(useCase, column)"
               />
 
               <div
                 v-else-if="column.kind === 'id' || column.kind === 'text'"
                 class="text-field"
-                :class="{ 'left-aligned': column.kind === 'text' && column.multiline }"
-                :style="cellStyle(useCase, column)"
+                :class="{ 'left-aligned': isMultiline(column) }"
                 @click="($event.currentTarget as HTMLElement).querySelector('textarea')?.focus()"
               >
                 <!-- data-saved: the ID as it is saved, see undoKeys.ts. -->
@@ -956,7 +901,6 @@ const parentLevelUseCases = computed(() => {
                 :options="parentLevelUseCases"
                 noun="use case"
                 clear-hint="Clear the parent use case"
-                :style="cellStyle(useCase, column)"
                 @update:model-value="(id) => updatePicked(useCase, column, [id])"
               />
 
@@ -979,12 +923,7 @@ const parentLevelUseCases = computed(() => {
               </label>
 
               <!-- Calculated fields -->
-              <input
-                v-else-if="column.kind === 'risk'"
-                :value="cellText(useCase, column, childCounts)"
-                :style="cellStyle(useCase, column)"
-                disabled
-              />
+              <input v-else-if="column.kind === 'risk'" :value="cellText(useCase, column, childCounts)" disabled />
 
               <div v-else class="uneditable">{{ cellText(useCase, column, childCounts) }}</div>
             </td>
@@ -992,18 +931,11 @@ const parentLevelUseCases = computed(() => {
 
           <!-- The empty rows add a little space (the table's border spacing) above and below the averages. -->
           <tr></tr>
-          <tr v-if="magma.activeTab == 'L1'">
-            <td style="border: none"></td>
-            <td style="border: none"></td>
-            <td style="border: none"></td>
-            <td style="background-color: #eee">Averages &rarr;</td>
-            <td style="border: none"></td>
-            <td style="border: none"></td>
-            <td style="background-color: #eee">{{ averages.visibility }}</td>
-            <td style="background-color: #eee">{{ averages.implementation }}</td>
-            <td style="background-color: #eee">{{ averages.effectiveness }}</td>
-            <td style="background-color: #eee">{{ averages.weight }}</td>
-            <td style="background-color: #eee">{{ averages.potential }}</td>
+          <tr v-if="magma.activeTab === 'L1'" class="averages">
+            <td></td>
+            <td v-for="column in columns" :key="column.field" :class="{ average: averageText(column) !== null }">
+              {{ averageText(column) }}
+            </td>
           </tr>
           <tr></tr>
         </tbody>
@@ -1116,10 +1048,9 @@ thead th.frozen-start::before {
   border: 0; /* no frame around the sheet: the cells have their own borders, and the add button follows the rows */
 }
 
-/* Default cell settings, will be overwritten later. But gives more consistent feel. */
+/* The cells, with a line around each. */
 th,
-td,
-input {
+td {
   width: 140px;
   height: 30px;
   border: var(--border-control);
@@ -1140,25 +1071,68 @@ tr {
   font-size: 13px;
 }
 
-input {
+/* A field fills its cell: a percentage, the risk and a calculated value, centred. */
+input,
+.uneditable {
   display: flex;
-  align-items: center;
   justify-content: center;
+  align-items: center;
+  height: 100%;
+}
+
+input {
+  width: 100%;
+  min-height: var(--sheet-row-height);
+  border: 0;
+  border-radius: 4px;
+  background-color: white;
   text-align: center;
   font-size: 13px;
-  width: 100%;
-  border: 0px;
-  min-height: var(--sheet-row-height);
+}
+
+/* The delete column: a × in each row, and in the header the button that deletes all use cases of the sheet. */
+.remove-col {
+  width: 28px; /* DELETE_COLUMN_WIDTH */
 }
 
 th.remove-col {
   font-size: 17px;
   transform: rotateX(180deg);
   padding: 3px;
+  background-color: var(--color-remove);
+  color: white;
+  cursor: pointer;
 }
 
 td.remove-col {
   background-color: var(--color-remove);
+}
+
+/* The colour of a cell shows its state (cellState in cellRules.ts): yellow when it is calculated or cannot be changed,
+   light red with dark red text when it needs attention (with a red line inside, below), and hatched in grey, without a
+   value, when it does not apply (also when selected: the hatching replaces the tint of the selection). */
+td.locked > :is(input, .text-field, .uneditable) {
+  background-color: lightgoldenrodyellow;
+}
+
+td.needs-attention > :is(input, .text-field),
+td.needs-attention > :deep(.option-picker) {
+  background-color: var(--color-invalid);
+  color: var(--color-invalid-text);
+}
+
+td.not-applicable > input,
+td.not-applicable.cell-selected > input {
+  background-image: var(--pattern-not-applicable);
+}
+
+/* The row of averages below the L1 sheet: grey cells under the calculated columns, with their label; no other cells. */
+tr.averages > td:not(.average) {
+  border: none;
+}
+
+tr.averages > td.average {
+  background-color: #eee;
 }
 
 /* Selected cells (useCellSelection.ts): tinted, with a line around the block; no text selection while dragging. */
@@ -1180,8 +1154,6 @@ td.cell-selected textarea {
   background-color: transparent; /* the text field around it is tinted already */
 }
 
-/* A locked field lets a press through to its cell (a browser gives a locked field no mouse events), so a press on it in a
-   selection keeps the cursor where it was (see useCellSelection.ts). */
 /* A cell that needs attention has a red line inside, until it has the cursor or is selected: then the ring or the
    selection outline is the only line. */
 td.needs-attention > :is(input, .text-field),
@@ -1194,6 +1166,8 @@ td.needs-attention:is(:focus-within, .cell-selected) > :deep(.option-picker) {
   box-shadow: none;
 }
 
+/* A locked field lets a press through to its cell (a browser gives a locked field no mouse events), so a press on it in a
+   selection keeps the cursor where it was (see useCellSelection.ts). */
 td > input:disabled,
 .text-field textarea:disabled {
   pointer-events: none;
@@ -1389,22 +1363,6 @@ button.remove-button {
   flex: 0 0 48px;
 }
 
-.remove-col {
-  width: 28px; /* DELETE_COLUMN_WIDTH */
-}
-
-input,
-.uneditable {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  height: 100%;
-}
-
-.uneditable {
-  background-color: lightgoldenrodyellow;
-}
-
 /* The override: a switch (the same look as the toggles of SelectionTool.vue), and the whole cell can be clicked. */
 .override-toggle {
   display: flex;
@@ -1462,6 +1420,7 @@ input,
   display: flex;
   align-items: center;
   height: 100%;
+  background-color: white; /* like the other fields, so the tint of a selection or a delete shows once */
   cursor: text;
 }
 
