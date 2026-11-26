@@ -17,6 +17,8 @@ import {
 } from './cellSelection';
 import { nextCell } from './cellNavigation';
 
+export type SheetSelection = ReturnType<typeof useCellSelection>;
+
 /** focusCell gives a cell the cursor, and says whether it could (a calculated or locked cell cannot). */
 export function useCellSelection(rowUids: Ref<string[]>, fields: Ref<string[]>, focusCell: (cell: Cell) => boolean) {
   const selection = ref<CellSelection | null>(null);

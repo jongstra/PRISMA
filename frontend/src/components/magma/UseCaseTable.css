@@ -1,0 +1,534 @@
+/* The sheet scrolls sideways from window edge to window edge (past the 0.5rem margin of the page, App.vue), starting
+   and ending 0.5rem from the edges. It starts 3px below the tabs: with the 2px between the cells, its header row is
+   5px below them, like the content of the other tabs. In a big enough window it also fills the window below the tabs
+   and scrolls down itself (.scroll-area in main.css, useScrollArea.ts); a cell that gets the cursor is then scrolled
+   into view below the frozen header row (34px: the row and the 2px above and below it). */
+.sheet-scroll {
+  position: relative; /* for the line under a selection of cells */
+  margin: 3px -0.5rem 0;
+  padding: 0 0.5rem;
+  scroll-padding-top: 34px;
+}
+
+/* The column headers stay at the top of the sheet while it scrolls down, above the cells (the cursor ring is at 1, the
+   label of a selection at 5); once the sheet is scrolled, a soft shadow below them. */
+thead th {
+  position: sticky;
+  top: 2px;
+  z-index: 6;
+}
+
+/* A square white frame in the 2px around each header cell hides the rows that scroll underneath, also where the rounded
+   corners meet. */
+thead th::before {
+  content: '';
+  position: absolute;
+  inset: -3px; /* the 1px border and the 2px between the cells */
+  border: 2px solid white;
+  pointer-events: none;
+}
+
+.scrolled thead th {
+  box-shadow: 0 7px 5px -4px rgba(0, 0, 0, 0.22);
+}
+
+/* The delete column, ID and Use Case Name stay at the left while the sheet scrolls sideways, above the cells that
+   scroll under them (and also while selected, which makes a cell relative), with a white backdrop behind them (below). */
+.fixed-table td.frozen,
+.fixed-table th.frozen {
+  position: sticky;
+  z-index: 4;
+}
+
+.fixed-table thead th.frozen {
+  z-index: 7;
+}
+
+/* A cell that can scroll under them is scrolled into view beside them when the keys move the cursor to it (focusCell); a
+   frozen cell is always in view, so the sheet keeps its place. */
+.fixed-table td:not(.frozen) {
+  scroll-margin-left: var(--frozen-span);
+}
+
+thead th.frozen-start::before {
+  left: -11px;
+  border-left-width: 10px;
+}
+
+.scrolled-sideways thead th.frozen-last {
+  box-shadow: 7px 0 5px -4px rgba(0, 0, 0, 0.22);
+}
+
+.scrolled.scrolled-sideways thead th.frozen-last {
+  box-shadow:
+    0 7px 5px -4px rgba(0, 0, 0, 0.22),
+    7px 0 5px -4px rgba(0, 0, 0, 0.22);
+}
+
+/* Behind the frozen cells, a white backdrop as high as the table, in the same grid cell: it stays at the left, from the
+   edge of the sheet to past the name, above the cells that scroll under the frozen columns and below the frozen cells.
+   So nothing shows through the 0.5rem left of the sheet, the 2px between the frozen cells or their rounded corners.
+   Once the sheet is scrolled sideways, a soft shadow at its right. */
+.sheet-grid {
+  display: grid;
+}
+
+.sheet-grid > * {
+  grid-area: 1 / 1;
+}
+
+.frozen-backdrop {
+  position: sticky;
+  left: -8px; /* from the edge of the sheet, past its 0.5rem padding */
+  z-index: 3;
+  width: var(--frozen-span);
+  margin-left: -8px;
+  background-color: white;
+  pointer-events: none;
+}
+
+.scrolled-sideways .frozen-backdrop {
+  box-shadow: 7px 0 5px -4px rgba(0, 0, 0, 0.22);
+}
+
+/* A row is three lines of text high; longer text in a text field scrolls. The search fields (OptionPicker.vue) use the
+   same row height. The text is 13px, like the controls of the other pages. */
+.fixed-table {
+  --sheet-row-height: 52px; /* three lines of 16px, plus 2px padding above and below */
+  --sheet-text-max-height: 52px;
+  table-layout: fixed;
+  border: 0; /* no frame around the sheet: the cells have their own borders, and the add button follows the rows */
+}
+
+/* The cells, with a line around each. */
+th,
+td {
+  width: 140px;
+  height: 30px;
+  border: var(--border-control);
+  border-radius: 4px;
+  background-color: white;
+}
+
+/* The headers fit on one line: each column is as wide as its header needs (useCaseColumns.ts). */
+th {
+  font-size: 12.5px;
+  font-weight: bold;
+  padding: 4px 6px;
+  white-space: nowrap;
+  background-color: var(--color-sheet-header);
+}
+
+tr {
+  font-size: 13px;
+}
+
+/* A field fills its cell: a percentage, the risk and a calculated value, centred. */
+input,
+.uneditable {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100%;
+}
+
+input {
+  width: 100%;
+  min-height: var(--sheet-row-height);
+  border: 0;
+  border-radius: 4px;
+  background-color: white;
+  text-align: center;
+  font-size: 13px;
+}
+
+/* The delete column: a × in each row, and in the header the button that deletes all use cases of the sheet. */
+.remove-col {
+  width: 28px; /* DELETE_COLUMN_WIDTH */
+}
+
+th.remove-col {
+  font-size: 17px;
+  transform: rotateX(180deg);
+  padding: 3px;
+  background-color: var(--color-remove);
+  color: white;
+  cursor: pointer;
+}
+
+td.remove-col {
+  background-color: var(--color-remove);
+}
+
+/* The colour of a cell shows its state (cellState in cellRules.ts): yellow when it is calculated or cannot be changed,
+   light red with dark red text when it needs attention (with a red line inside, below), and hatched in grey, without a
+   value, when it does not apply (also when selected: the hatching replaces the tint of the selection). */
+td.locked > :is(input, .text-field, .uneditable) {
+  background-color: lightgoldenrodyellow;
+}
+
+td.needs-attention > :is(input, .text-field),
+td.needs-attention > :deep(.option-picker) {
+  background-color: var(--color-invalid);
+  color: var(--color-invalid-text);
+}
+
+td.not-applicable > input,
+td.not-applicable.cell-selected > input {
+  background-image: var(--pattern-not-applicable);
+}
+
+/* The row of averages below the L1 sheet: grey cells under the calculated columns, with their label; no other cells. */
+tr.averages > td:not(.average) {
+  border: none;
+}
+
+tr.averages > td.average {
+  background-color: #eee;
+}
+
+/* Selected cells (useCellSelection.ts): tinted, with a line around the block; no text selection while dragging. */
+.fixed-table.selecting {
+  user-select: none;
+}
+
+td.cell-selected {
+  position: relative;
+}
+
+td.cell-selected,
+td.cell-selected > :is(input, .text-field, .uneditable),
+td.cell-selected > :deep(.option-picker) {
+  background-image: linear-gradient(rgba(57, 55, 139, 0.12), rgba(57, 55, 139, 0.12));
+}
+
+td.cell-selected textarea {
+  background-color: transparent; /* the text field around it is tinted already */
+}
+
+/* A cell that needs attention has a red line inside, until it has the cursor or is selected: then the ring or the
+   selection outline is the only line. */
+td.needs-attention > :is(input, .text-field),
+td.needs-attention > :deep(.option-picker) {
+  box-shadow: inset 0 0 0 2px var(--color-invalid-edge);
+}
+
+td.needs-attention:is(:focus-within, .cell-selected) > :is(input, .text-field),
+td.needs-attention:is(:focus-within, .cell-selected) > :deep(.option-picker) {
+  box-shadow: none;
+}
+
+/* A locked field lets a press through to its cell (a browser gives a locked field no mouse events), so a press on it in a
+   selection keeps the cursor where it was (see useCellSelection.ts). */
+td > input:disabled,
+.text-field textarea:disabled {
+  pointer-events: none;
+}
+
+/* The selected cell with the cursor, where typing goes: not tinted, with a ring in the colour of the selection. */
+td.cell-selected:focus-within,
+td.cell-selected:focus-within > :is(input, .text-field, .uneditable),
+td.cell-selected:focus-within > :deep(.option-picker) {
+  background-image: none;
+}
+
+td.cell-selected:focus-within::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 3px;
+  border: 2px solid var(--color-accent);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+td.cell-selected:focus-within :is(input, .text-field, .override-toggle),
+td.cell-selected:focus-within :deep(.option-picker button) {
+  outline: none; /* the ring replaces the browser's focus ring */
+}
+
+td.cell-selected::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border: 0 solid var(--color-accent);
+  pointer-events: none;
+}
+
+td.edge-top::after {
+  border-top-width: 2px;
+}
+
+td.edge-bottom::after {
+  border-bottom-width: 2px;
+}
+
+td.edge-left::after {
+  border-left-width: 2px;
+}
+
+td.edge-right::after {
+  border-right-width: 2px;
+}
+
+/* The rows that the button under the selection would delete, while the mouse is on it: tinted red. */
+tr.delete-marked button.remove-button {
+  background-color: #a8201a;
+}
+
+tr.delete-marked > td:not(.remove-col),
+tr.delete-marked > td:not(.remove-col) > :is(input, .text-field, .uneditable),
+tr.delete-marked > td:not(.remove-col) > :deep(.option-picker) {
+  background-image: linear-gradient(rgba(231, 48, 48, 0.16), rgba(231, 48, 48, 0.16));
+}
+
+.selection-label {
+  position: absolute;
+  z-index: 5;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background-color: var(--color-accent);
+  color: white;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none; /* the cells under it can still be clicked, but not its button */
+}
+
+.delete-selected {
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 3px;
+  background-color: white;
+  color: #a8201a;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.delete-selected:hover {
+  background-color: #ffe5e5;
+}
+
+/* IN and THR cannot be deleted: their delete cell is hatched in a soft red. */
+td.remove-col.not-deletable {
+  background-color: #fbecea;
+  background-image: repeating-linear-gradient(135deg, #f0c2bd 0 2px, #fbecea 2px 6px);
+}
+
+/* A click on a column header sorts the sheet by it (the pointing hand says it can be clicked; its description still shows
+   shortly after the mouse comes on it, v-hint); the sorted column's header is a little darker, with an arrow. */
+th.sortable {
+  cursor: pointer;
+}
+
+/* The header cells hold a button for the keyboard (Tab, then Enter or Space), which looks like the text it holds. The
+   cell handles the click, also one on its edges; a click on the button goes on to it. The ring shows on the cell. */
+.header-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: inherit;
+}
+
+.header-button:focus-visible {
+  outline: none;
+}
+
+th:has(> .header-button:focus-visible) {
+  outline: 2px solid var(--color-action);
+  outline-offset: -2px;
+}
+
+th.sorted {
+  background-color: #b1c4e3;
+}
+
+.sort-arrow,
+th.sortable:not(.sorted):hover::after {
+  position: absolute; /* right after the title, without taking room: the title stays in its place */
+  margin-left: 4px;
+}
+
+.sort-arrow {
+  font-size: 10px;
+}
+
+/* While the mouse is on the header of an unsorted column, a grey pair of arrows says a click sorts by it. */
+th.sortable:not(.sorted):hover::after {
+  content: '';
+  width: 7px;
+  height: 11px;
+  margin-top: 2px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 11'%3E%3Cpath d='M3.5 0 7 4.5H0zM3.5 11 0 6.5h7z' fill='%236b7280'/%3E%3C/svg%3E")
+    no-repeat center / contain;
+}
+
+button.remove-button {
+  width: 100%;
+  height: 100%;
+  font-size: 18px;
+  background-color: var(--color-remove);
+  color: white;
+  border: none;
+  cursor: pointer;
+}
+
+/* Below the sheet: the caption is as wide as the table, so the buttons can stay at the left of the visible part (sticky)
+   while the sheet scrolls sideways. Together they are as wide as the window minus the page margins, or as the sheet when
+   that is narrower: the add button, then two small buttons that add 5 or 10 use cases at once. */
+.add-row {
+  caption-side: bottom;
+  text-align: left;
+}
+
+.add-buttons {
+  position: sticky;
+  left: 0;
+  z-index: 4; /* above the backdrop of the frozen columns */
+  display: flex;
+  gap: 4px;
+  width: min(calc(100vw - 1rem), 100%);
+  margin: 4px 0;
+}
+
+.add-button {
+  flex: 1;
+  height: 30px;
+  background-color: var(--color-add);
+  color: var(--color-add-text);
+  border: 1.5px solid var(--color-add-border);
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add-button:hover {
+  background-color: var(--color-add-hover);
+}
+
+.add-button.add-more {
+  flex: 0 0 48px;
+}
+
+/* The override: a switch (the same look as the toggles of SelectionTool.vue), and the whole cell can be clicked. */
+.override-toggle {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100%;
+  min-height: var(--sheet-row-height);
+  cursor: pointer;
+}
+
+.override-toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  min-height: 0;
+}
+
+.override-toggle:has(input:focus-visible) {
+  outline: auto 1px;
+  outline: -webkit-focus-ring-color auto 1px;
+}
+
+.toggle-switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  background-color: var(--color-switch-off);
+  border-radius: 34px;
+  transition: 0.4s;
+}
+
+.toggle-switch::before {
+  position: absolute;
+  content: '';
+  width: 16px;
+  height: 16px;
+  left: 2px;
+  bottom: 2px;
+  background-color: white;
+  border-radius: 50%;
+  transition: 0.4s;
+}
+
+.override-toggle input:checked + .toggle-switch {
+  background-color: var(--color-switch-on);
+}
+
+.override-toggle input:checked + .toggle-switch::before {
+  transform: translateX(16px);
+}
+
+/* The ID, name, description and data source: centred vertically (and all but the description also horizontally, like
+   the other cells). The field is as high as its text, up to three lines; longer text scrolls, with a thin scroll bar. */
+.text-field {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  background-color: white; /* like the other fields, so the tint of a selection or a delete shows once */
+  cursor: text;
+}
+
+.text-field textarea {
+  color: inherit; /* dark red in a cell that needs attention */
+  field-sizing: content;
+  width: 100%;
+  max-height: var(--sheet-text-max-height);
+  padding: 2px 6px; /* small, so nothing of a fourth line shows below the third */
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  line-height: 16px; /* after font, which would reset it */
+  text-align: center;
+  overflow-wrap: anywhere; /* a long ID without spaces wraps too */
+  resize: none;
+}
+
+/* A thin grey scroll bar (3px in Chrome, Edge and Safari; Firefox only has a standard thin one). */
+.text-field textarea::-webkit-scrollbar {
+  width: 3px;
+}
+
+.text-field textarea::-webkit-scrollbar-thumb {
+  border-radius: 1.5px;
+  background-color: #888;
+}
+
+.text-field textarea::-webkit-scrollbar-thumb:hover {
+  background-color: #555;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .text-field textarea {
+    scrollbar-width: thin;
+    scrollbar-color: #888 transparent;
+  }
+}
+
+.text-field.left-aligned textarea {
+  text-align: left;
+}
+
+/* The focus ring goes around the whole cell, like that of the other fields, not only around the text. */
+.text-field:focus-within {
+  outline: auto 1px;
+  outline: -webkit-focus-ring-color auto 1px; /* the browser's own focus ring colour, where it exists */
+}
+
+/* An ID that a selection will get when the cell with the typed base is left. */
+.text-field textarea.id-preview {
+  color: #6b7280;
+  font-style: italic;
+}
+
+.text-field textarea:focus {
+  outline: none;
+}

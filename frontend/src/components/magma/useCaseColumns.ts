@@ -9,6 +9,9 @@
 
 export type SheetLevel = 'L1' | 'L2' | 'L3';
 
+/** The calculated percentages of a use case: the averages of L1 and L2, and the weight and potential of every level. */
+export type CalculatedField = 'visibility' | 'implementation' | 'effectiveness' | 'weight' | 'potential';
+
 interface ColumnBase {
   title: string;
   description: string;
@@ -33,7 +36,7 @@ export type UseCaseColumn = ColumnBase &
         field: 'L1nrChildren' | 'L2nrChildren' | 'L1nrGrandChildren';
         of: 'children' | 'grandChildren';
       }
-    | { kind: 'calculated'; field: 'visibility' | 'implementation' | 'effectiveness' | 'weight' | 'potential' }
+    | { kind: 'calculated'; field: CalculatedField }
     | { kind: 'risk'; field: 'risk' }
   );
 

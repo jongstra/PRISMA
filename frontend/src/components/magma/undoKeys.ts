@@ -18,6 +18,9 @@ export const isMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
 export const shortcuts = (mac: boolean) =>
   mac ? { undo: '⌘Z', redo: '⇧⌘Z' } : { undo: 'Ctrl+Z', redo: 'Ctrl+Shift+Z' };
 
+/** The undo key of this computer, such as ⌘Z, for the messages of the sheets. */
+export const undoShortcut = () => shortcuts(isMac()).undo;
+
 /**
  * Whether Ctrl+Z belongs to the field itself (the browser undoes the typing): a field outside the sheets, the search field
  * of a parent or technique, and an ID field while an ID is typed in it (the ID is only renamed when the field is left, so

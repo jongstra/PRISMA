@@ -1,0 +1,32 @@
+// What the parts of a sheet share (UseCaseTable.vue and the use… composables next to it): its rows in the order on the
+// screen, its columns, the column of each field, and the child counts of the use cases; and how a cell is found.
+
+import type { Ref } from 'vue';
+import type { UseCase } from '@/stores/magma';
+import type { ChildCounts } from './cellRules';
+import type { Cell } from './cellSelection';
+import type { UseCaseColumn } from './useCaseColumns';
+
+export interface SheetGrid {
+  rows: Ref<UseCase[]>;
+  columns: Ref<UseCaseColumn[]>;
+  columnOf: Ref<Map<string, UseCaseColumn>>; // a selection and the cells name their columns by field
+  childCounts: Ref<ChildCounts>;
+}
+
+/** The selector of a cell (its td has data-cell="uid:field"). */
+export const cellSelector = (cell: Cell) => `[data-cell="${cell.uid}:${cell.field}"]`;
+
+/**
+ * The cell an event happened in, with the element it happened on; null outside the cells, and in an open search field,
+ * which keeps its own keys, copy and paste.
+ */
+export function cellAt(event: Event): { cell: Cell; target: HTMLElement } | null {
+  const target = event.target as HTMLElement;
+  const place = target.closest<HTMLElement>('td[data-cell]')?.dataset.cell;
+  if (!place || target.closest('.option-picker input')) {
+    return null;
+  }
+  const [uid, field] = place.split(':') as [string, string];
+  return { cell: { uid, field }, target };
+}

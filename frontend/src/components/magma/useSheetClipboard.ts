@@ -1,0 +1,196 @@
+// Copy, cut and paste in a sheet, to and from a spreadsheet (Excel, Google Sheets, Numbers): see UseCaseTable.vue and
+// copiedCells.ts. Text that is selected in a field is copied, cut and pasted by the browser, as usual.
+
+import Swal from 'sweetalert2';
+import { computed, ref } from 'vue';
+import { magmaStore, type UseCase } from '@/stores/magma';
+import { tacticsStore } from '@/stores/tactics';
+import { canChange, cellText, emptyValue } from './cellRules';
+import { formatCopiedCells, parseCopiedCells } from './copiedCells';
+import { readPastedValue } from './pastedValues';
+import { cellAt, type SheetGrid } from './sheetGrid';
+import type { UseCaseColumn } from './useCaseColumns';
+import type { SheetSelection } from './useCellSelection';
+import { notifySheetChange, type SheetChanges } from './useSheetChanges';
+
+export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, changes: SheetChanges) {
+  const magma = magmaStore();
+  const tactics = tacticsStore();
+  const techniqueIds = computed(() => new Set(tactics.techniqueOptions.map((option) => option.id)));
+
+  /** For a moment after a copy or cut of several cells, how many there were (the line under the selection says it). */
+  const copiedNote = ref<string | null>(null);
+
+  // Empties cut cells, as one undo step (see emptyValue): an ID, and the cells that cannot change, keep their value.
+  const emptyCells = (useCases: UseCase[], cutColumns: UseCaseColumn[]) => {
+    const count = useCases.length * cutColumns.length;
+    magma.recordStep(count > 1 ? `Cut ${count} cells` : `Cut ${cutColumns[0]!.title} of ${useCases[0]!.id}`);
+    for (const useCase of useCases) {
+      for (const column of cutColumns) {
+        const empty = emptyValue(column);
+        if (empty !== null && canChange(useCase, column)) {
+          changes.saveValue(useCase, column, empty);
+        }
+      }
+    }
+  };
+
+  /**
+   * Copying (⌘C or Ctrl+C): a selection of cells as a block that a spreadsheet can paste, or the cell with the cursor
+   * when nothing is selected in it (a search field or switch has nothing to select). Cutting (⌘X, Ctrl+X) copies the same
+   * and then empties those cells, as one undo step.
+   */
+  const onCopyOrCut = (event: ClipboardEvent) => {
+    const at = cellAt(event);
+    if (!at) {
+      return;
+    }
+    const field = at.target as HTMLInputElement | HTMLTextAreaElement;
+    const text = at.target.matches('textarea, input[type="text"]');
+    const textSelected = text && field.selectionStart !== field.selectionEnd;
+    const allSelected = textSelected && field.selectionStart === 0 && field.selectionEnd === field.value.length;
+    const block = selection.rows.value.length * selection.columns.value.length > 1;
+    const column = grid.columnOf.value.get(at.cell.field);
+    let rowUids: string[];
+    let copiedColumns: UseCaseColumn[];
+    if (block && (!textSelected || allSelected)) {
+      rowUids = selection.rows.value;
+      copiedColumns = grid.columns.value.filter((column) => selection.columns.value.includes(column.field));
+    } else if (!textSelected && column) {
+      rowUids = [at.cell.uid];
+      copiedColumns = [column];
+    } else {
+      return;
+    }
+    event.preventDefault();
+    const useCases = rowUids.map((uid) => magma.getUseCaseByUid(uid)!);
+    const cells = useCases.map((useCase) =>
+      copiedColumns.map((column) => cellText(useCase, column, grid.childCounts.value)),
+    );
+    event.clipboardData?.setData('text/plain', formatCopiedCells(cells));
+    const cut = event.type === 'cut';
+    if (cut) {
+      emptyCells(useCases, copiedColumns);
+    }
+    if (block) {
+      copiedNote.value = `${useCases.length * copiedColumns.length} cells ${cut ? 'cut' : 'copied'}`;
+      setTimeout(() => (copiedNote.value = null), 2000);
+    }
+  };
+
+  // One pasted value in a search field or switch is chosen, also for the selected cells of its column.
+  const pasteOne = (useCase: UseCase, column: UseCaseColumn, text: string) => {
+    const read = readPastedValue(column, text, techniqueIds.value);
+    if ('problem' in read) {
+      Swal.fire({ icon: 'error', titleText: 'Nothing pasted', text: `${read.problem}.` });
+    } else {
+      changes.changeValue(useCase, column, read.value);
+    }
+  };
+
+  // Several pasted cells go in from the cell with the cursor, right and down in the order of the columns, as one undo
+  // step. Rows below the last get new use cases. Calculated and locked cells are skipped, and a first row with the column
+  // titles is left out. A value that does not fit its column (see pastedValues.ts) is left out, and the message lists
+  // it. The pasted cells are selected.
+  const pasteBlock = (start: UseCase, startColumn: UseCaseColumn, cells: string[][]) => {
+    const sheetColumns = grid.columns.value.slice(grid.columns.value.indexOf(startColumn));
+    const isTitleRow = (row: string[]) =>
+      row.every((text, index) => text.trim().toLowerCase() === sheetColumns[index]?.title.toLowerCase());
+    const body = cells.length > 1 && isTitleRow(cells[0]!) ? cells.slice(1) : cells;
+    const pastedColumns = sheetColumns.slice(0, Math.max(...body.map((row) => row.length)));
+    const tab = magma.activeTab;
+    const rowsText = `${body.length} row${body.length > 1 ? 's' : ''}`;
+
+    magma.recordStep(`Paste ${rowsText} into ${tab}`);
+    const rows = grid.rows.value;
+    const startRow = rows.findIndex((useCase) => useCase.uid === start.uid);
+    const uids = rows.slice(startRow, startRow + body.length).map((useCase) => useCase.uid);
+    const added = body.length - uids.length;
+    for (let count = 0; count < added; count++) {
+      magma.addNewUseCase(Number(tab.slice(-1)), tactics.domain);
+      uids.push(magma.useCases.at(-1)!.uid);
+    }
+
+    const problems: string[] = [];
+    let beyondLastColumn = 0;
+    const renames: { uid: string; id: string; was: string }[] = [];
+    body.forEach((row, rowIndex) => {
+      const useCase = magma.getUseCaseByUid(uids[rowIndex]!)!;
+      row.forEach((text, columnIndex) => {
+        const column = pastedColumns[columnIndex];
+        if (!column) {
+          beyondLastColumn += text.trim() === '' ? 0 : 1;
+        } else if (!canChange(useCase, column)) {
+          // calculated or locked: skipped
+        } else if (column.kind === 'id') {
+          if (text.trim() !== useCase.id) {
+            renames.push({ uid: useCase.uid, id: text.trim(), was: useCase.id });
+          }
+        } else {
+          const read = readPastedValue(column, text, techniqueIds.value);
+          if ('problem' in read) {
+            problems.push(`${read.problem} (${useCase.id}, ${column.title})`);
+          } else {
+            changes.saveValue(useCase, column, read.value);
+          }
+        }
+      });
+    });
+
+    // The IDs are renamed together, so they may also swap; an ID that cannot be used is left out.
+    const renamedUids = renames.map((rename) => rename.uid);
+    const usable = renames.filter((rename, index) => {
+      const problem =
+        renames.findIndex((other) => other.id === rename.id) < index
+          ? `"${rename.id}" is pasted twice`
+          : magma.renameProblem(rename.uid, rename.id, renamedUids);
+      if (problem) {
+        problems.push(`${problem.replace(/\.? Choose another ID\.$|\.$/, '')} (${rename.was}, ID)`);
+      }
+      return !problem;
+    });
+    const renameProblem = usable.length > 0 ? magma.renameUseCases(usable) : null;
+    if (renameProblem) {
+      problems.push(`${renameProblem.replace(/\.$/, '')} (IDs not changed)`);
+    }
+    if (beyondLastColumn > 0) {
+      problems.push(`${beyondLastColumn} beyond the last column`);
+    }
+
+    selection.select(
+      { uid: uids[0]!, field: startColumn.field },
+      { uid: uids.at(-1)!, field: pastedColumns.at(-1)!.field },
+    );
+    const title = `Pasted ${rowsText} into ${tab}${added > 0 ? `, ${added} of them new` : ''}.`;
+    const more = problems.length > 3 ? `; and ${problems.length - 3} more` : '';
+    const leftOut = `${problems.length} value${problems.length > 1 ? 's' : ''} left out: ${problems.slice(0, 3).join('; ')}${more}.`;
+    notifySheetChange(title, problems.length > 0 ? leftOut : undefined);
+  };
+
+  /**
+   * Pasting cells into the cell with the cursor. One value in a text or percentage field is typed by the browser as usual
+   * (and goes to a selection from there); in a search field or switch it is chosen (pasteOne). Several cells go in as a
+   * block (pasteBlock).
+   */
+  const onPaste = (event: ClipboardEvent) => {
+    const at = cellAt(event);
+    if (!at) {
+      return; // outside the cells, or in an open search field: the browser pastes as usual
+    }
+    const useCase = magma.getUseCaseByUid(at.cell.uid);
+    const column = grid.columnOf.value.get(at.cell.field);
+    const cells = parseCopiedCells(event.clipboardData?.getData('text/plain') ?? '');
+    const oneValue = cells.length === 1 && cells[0]!.length === 1;
+    if (!useCase || !column || cells.length === 0 || (oneValue && at.target.matches('textarea, input[type="text"]'))) {
+      return;
+    }
+    event.preventDefault();
+    if (oneValue) {
+      pasteOne(useCase, column, cells[0]![0]!);
+    } else {
+      pasteBlock(useCase, column, cells);
+    }
+  };
+
+  return { copiedNote, onCopyOrCut, onPaste };
+}
