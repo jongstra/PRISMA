@@ -10,7 +10,7 @@ import type { SheetSelection } from './useCellSelection';
 import type { SheetFocus } from './useSheetFocus';
 
 /** The keydown handler of a sheet. */
-export function sheetKeydown(grid: SheetGrid, focus: SheetFocus, selection: SheetSelection) {
+export function sheetKeydown(grid: SheetGrid, selection: SheetSelection, focus: SheetFocus) {
   return (event: KeyboardEvent) => {
     const at = cellAt(event);
     if (!at) {

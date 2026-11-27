@@ -41,7 +41,7 @@ describe('magma store with the example files', () => {
     stores.tactics.processDettectYaml(parse(readExample('dettect/enterprise_large.yaml')));
     magma = stores.magma;
     magma.importUseCases(readFile(readExample('magma/example.yaml')));
-    magma.updateAllL3UseCasesBasedOnDettectVisibility();
+    magma.refreshTechniqueVisibilities();
   });
 
   const value = (id: string, field: keyof UseCase) =>
@@ -148,7 +148,7 @@ describe('magma store performance', () => {
       });
     const start = performance.now();
     magma.importUseCases(useCases);
-    magma.updateAllL3UseCasesBasedOnDettectVisibility();
+    magma.refreshTechniqueVisibilities();
     expect(magma.useCases.length).toBe(1126);
     expect(performance.now() - start).toBeLessThan(2000); // Was about 3.7 seconds; now about 0.13, with room for GitHub's slower computers.
   });
@@ -643,7 +643,7 @@ describe('magma store: unsaved changes (for the leave-page prompt)', () => {
     magma.loadUseCases(readFile(readExample('magma/example.yaml')));
     const saved = saveFile(magma);
     tactics.processDettectYaml(parse(readExample('dettect/enterprise_large.yaml')));
-    magma.updateAllL3UseCasesBasedOnDettectVisibility();
+    magma.refreshTechniqueVisibilities();
     expect(saveFile(magma)).not.toBe(saved); // the calculated values did change
     expect(magma.hasUnsavedChanges()).toBe(false);
   });

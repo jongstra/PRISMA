@@ -15,6 +15,9 @@ import {
   type ScoreOf,
 } from './visibilityExplanation';
 import { useTechniqueTooltip } from '../common/useTechniqueTooltip';
+import { plural } from '../common/plural';
+import { matchesSearch } from '../common/techniqueSearch';
+import { usedOftenEnough } from './controlValues';
 
 const store = tacticsStore();
 const props = defineProps<{ technique: Technique }>();
@@ -57,7 +60,6 @@ const scoreOf: ScoreOf = (name) => {
   return component?.visibility ? (component.quality.device_completeness ?? 0) : null;
 };
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 const isGroupSelected = (name: string) => !!domain.groups.find((group) => group.name === name)?.selected;
 const isComponentSelected = (name: string) => !!domain.data_components.find((c) => c.name === name)?.selected;
 const isComponentInUse = (name: string) => !!domain.data_components.find((c) => c.name === name)?.visibility;
@@ -66,106 +68,44 @@ function getButtonStyles(visibility_ratio: number, detectable = true) {
   return detectable ? visibilityColour(visibility_ratio) : NOT_DETECTABLE_STYLE;
 }
 
+// Whether the filters of the DeTT&CT page show the technique: the platforms, the search field, the visibility range, the
+// minimum total occurrence, and, while the switch of the Groups or Data components box is on, the selected groups or data
+// components.
 const showButton = computed(() => {
-  const platforms = props.technique?.platforms || [];
-
-  const platformFilterResult = platforms.some((platform) => store.activeAttributes('platforms').includes(platform));
-
-  const searchQueryFilterResult =
-    !store.searchQuery || // There is no search query.
-    props.technique.name.toLowerCase().includes(store.searchQuery.toLowerCase()) || // The search query matches on the technique name.
-    props.technique.external_id.toLowerCase().includes(store.searchQuery.toLowerCase()); // The search query matches on the technique ID.
-
-  const techniqueVisibilityPercentageFilterResult =
-    props.technique.visibility_ratio >= store.minVisibilityRatio &&
-    props.technique.visibility_ratio <= store.maxVisibilityRatio;
-
-  // Filter techniques based on the Minimum Total Occurrence BINNED slider.
-  let techniqueTotalOccurrencesFilterBinnedResult = false;
-  // Minimum Total Occurrence: Low
-  if (store.minTotalOccurrencesBinned <= 0) {
-    techniqueTotalOccurrencesFilterBinnedResult = true;
-  }
-  // Minimum Total Occurrence: Medium
-  if (store.minTotalOccurrencesBinned === 1) {
-    techniqueTotalOccurrencesFilterBinnedResult = props.technique.occurrence_total_order_normalized > 0.25;
-  }
-  // Minimum Total Occurrence: High
-  if (store.minTotalOccurrencesBinned === 2) {
-    techniqueTotalOccurrencesFilterBinnedResult = props.technique.occurrence_total_order_normalized > 0.5;
-  }
-  // Minimum Total Occurrence: Very High
-  if (store.minTotalOccurrencesBinned >= 3) {
-    techniqueTotalOccurrencesFilterBinnedResult = props.technique.occurrence_total_order_normalized > 0.75;
-  }
-
-  // When the group tool mask toggle (domain.only_show_selected_groups) is switch to 'true', we want to hide all techniques that are not covered by the selected groups.
-  const groupMaskFilterResult = !(
-    domain.only_show_selected_groups && !store.selectedGroupsTechniquesSet.has(props.technique.name)
-  );
-
-  // When the component tool mask toggle (domain.only_show_selected_components) is switch to 'true', we want to hide all techniques that are not covered by the selected components.
-  const componentMaskFilterResult = !(
-    domain.only_show_selected_components && !store.selectedComponentsTechniquesSet.has(props.technique.name)
-  );
-
+  const { technique } = props;
+  const platforms = technique.platforms ?? []; // a technique without platforms is not on a platform that is switched on
+  const onPlatform = platforms.some((platform) => store.activeAttributes('platforms').includes(platform));
+  const visibilityInRange =
+    technique.visibility_ratio >= store.minVisibilityRatio && technique.visibility_ratio <= store.maxVisibilityRatio;
+  const ofSelectedGroups = !domain.only_show_selected_groups || store.selectedGroupsTechniquesSet.has(technique.name);
+  const ofSelectedComponents =
+    !domain.only_show_selected_components || store.selectedComponentsTechniquesSet.has(technique.name);
   return (
-    platformFilterResult &&
-    searchQueryFilterResult &&
-    techniqueVisibilityPercentageFilterResult &&
-    techniqueTotalOccurrencesFilterBinnedResult &&
-    groupMaskFilterResult &&
-    componentMaskFilterResult
+    onPlatform &&
+    matchesSearch(technique, store.searchQuery) &&
+    visibilityInRange &&
+    usedOftenEnough(technique.occurrence_total_order_normalized, store.minTotalOccurrencesBinned) &&
+    ofSelectedGroups &&
+    ofSelectedComponents
   );
 });
-
-const occursInHoveredGroups = () => {
-  if (store.hoveredGroupsTechniquesSet.has(props.technique.name)) {
-    return true;
-  } else {
-    return false;
-  }
-};
-
-const occursInSelectedGroups = () => {
-  if (store.selectedGroupsTechniquesSet.has(props.technique.name)) {
-    return true;
-  } else {
-    return false;
-  }
-};
-
-const occursInHoveredComponents = () => {
-  if (store.hoveredComponentsTechniquesSet.has(props.technique.name)) {
-    return true;
-  } else {
-    return false;
-  }
-};
-
-const occursInSelectedComponents = () => {
-  if (store.selectedComponentsTechniquesSet.has(props.technique.name)) {
-    return true;
-  } else {
-    return false;
-  }
-};
 </script>
 
 <template>
   <button
     v-if="showButton"
     ref="buttonRef"
+    class="technique-button"
     :style="getButtonStyles(technique.visibility_ratio, isDetectable(technique))"
     @click="togglePin"
     @mouseenter="showTooltip"
     @mouseleave="hideTooltip"
     :class="{
       pinned,
-      'occurs-in-hovered-groups': occursInHoveredGroups(),
-      'occurs-in-selected-groups': occursInSelectedGroups(),
-      'occurs-in-hovered-components': occursInHoveredComponents(),
-      'occurs-in-selected-components': occursInSelectedComponents(),
+      'occurs-in-hovered-groups': store.hoveredGroupsTechniquesSet.has(technique.name),
+      'occurs-in-selected-groups': store.selectedGroupsTechniquesSet.has(technique.name),
+      'occurs-in-hovered-components': store.hoveredComponentsTechniquesSet.has(technique.name),
+      'occurs-in-selected-components': store.selectedComponentsTechniquesSet.has(technique.name),
     }"
   >
     <span class="buttontext">{{ technique.name }}</span>

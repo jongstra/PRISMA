@@ -15,22 +15,21 @@ import { tacticsStore } from '@/stores/tactics';
 import { recalculateUseCases } from '@/domain/magma/calculations';
 import { isChildOf } from '@/domain/magma/hierarchy';
 import {
-  hasTechnique,
   visibilityFromTechnique,
   type ImportResult,
+  type TypedPercentage,
   type UseCase,
   type UseCaseFromFile,
 } from '@/domain/magma/useCase';
 import {
+  fillInDefaults,
   findMultipleParents,
   findParentCycles,
   findUnknownParents,
   findWrongLevelParents,
-  idProblem,
   impactsTotal,
-  parentProblem,
-  percentageProblem,
   readAsMeant,
+  useCaseProblem,
 } from '@/domain/magma/validation';
 import { exportNumber, magmaFileDomains } from '@/io/magmaFile';
 import { SUPPORTED_DOMAINS } from '@/domain/domains';
@@ -47,24 +46,9 @@ type UpdatedFields = Partial<
     | 'parentIds'
     | 'attackTechniqueId'
     | 'visibilityFromAttackTechniqueOverride'
-    | 'visibility'
-    | 'implementation'
-    | 'effectiveness'
-    | 'inImpact'
-    | 'thrImpact'
-    | 'outImpact'
+    | TypedPercentage
   >
 >;
-
-// The percentages of a use case that are entered by the user or imported.
-const PERCENTAGE_FIELDS = [
-  'visibility',
-  'implementation',
-  'effectiveness',
-  'inImpact',
-  'thrImpact',
-  'outImpact',
-] as const;
 
 // Takes the visibility of a use case from its ATT&CK technique when it comes from there (see visibilityFromTechnique):
 // the technique's visibility in the loaded DeTT&CT file, as text with two decimals (none counts as 0).
@@ -98,13 +82,14 @@ export const magmaStore = defineStore('magma', {
     undoDescription: (state) => state.history.undo.at(-1)?.description ?? null,
     redoDescription: (state) => state.history.redo.at(-1)?.description ?? null,
 
+    // A use case by its ID, which is unique in its domain (IN and THR are in every domain), or by its uid, which is
+    // unique among all use cases.
     getUseCaseById(state) {
-      return (id: string, domain?: string) =>
-        state.useCases.find((useCase) => useCase['id'] === id && (!domain || useCase.domain === domain));
+      return (id: string, domain: string) =>
+        state.useCases.find((useCase) => useCase.id === id && useCase.domain === domain);
     },
     getUseCaseByUid(state) {
-      return (uid: string, domain?: string) =>
-        state.useCases.find((useCase) => useCase['uid'] === uid && (!domain || useCase.domain === domain));
+      return (uid: string) => state.useCases.find((useCase) => useCase.uid === uid);
     },
     // The use cases on a level (1, 2 or 3), in a domain or in all domains.
     useCasesOnLevel(state) {
@@ -119,9 +104,10 @@ export const magmaStore = defineStore('magma', {
         .slice()
         .sort((a, b) => order(a) - order(b) || a.id.localeCompare(b.id, 'en', { numeric: true }));
     },
+    // The IDs of the use cases in a domain.
     getAllIds(state) {
-      return (domain?: string) =>
-        state.useCases.filter((useCase) => !domain || useCase.domain === domain).map((useCase) => useCase['id']);
+      return (domain: string) =>
+        state.useCases.filter((useCase) => useCase.domain === domain).map((useCase) => useCase.id);
     },
     // The children of a use case (see isChildOf in domain/magma/hierarchy.ts).
     getChildUseCases(state) {
@@ -192,93 +178,28 @@ export const magmaStore = defineStore('magma', {
       this.recalculateAll();
     },
 
+    // Adds a use case from a file, after checking it (see useCaseProblem in domain/magma/validation.ts; a problem is
+    // thrown) and filling in what it leaves out. An import recalculates once, after adding all use cases.
     addExistingUseCase(useCase: UseCase, recalculate = true) {
       const tactics = tacticsStore();
-
-      // Check that the domain is set to a valid value.
-      if (!SUPPORTED_DOMAINS.includes(useCase.domain)) {
-        const domains = SUPPORTED_DOMAINS.map((domain) => `'${domain}'`).join(', ');
-        throw new Error(
-          `Use case domain "${useCase.domain}" is not supported. Please use one of: ${domains}. Use case: ${JSON.stringify(useCase)}`,
-        );
-      }
-
-      // Ensure that the use case has an ID, as text.
-      if (!useCase.id) {
-        throw new Error(`The use case has no ID. Use case: ${JSON.stringify(useCase)}`);
-      }
-      const problem = idProblem(useCase.id) ?? parentProblem(useCase);
+      const problem = useCaseProblem(useCase, {
+        idTaken: (id, domain) => this.getUseCaseById(id, domain) !== undefined,
+        techniqueExists: (techniqueId, domain) => Object.hasOwn(tactics.domainTechniqueByIdMap(domain), techniqueId),
+      });
       if (problem) {
         throw new Error(problem);
       }
-
-      // Catch duplicate IDs.
-      if (this.getUseCaseById(useCase.id, useCase.domain)) {
-        throw new Error(
-          `Use case with id "${useCase.id}" in domain "${useCase.domain}" already exists. Use case: ${JSON.stringify(useCase)}`,
-        );
-      }
-
-      // Check that the use case has a level.
-      if (!useCase.level) {
-        throw new Error(`No use case level found. Use case: ${JSON.stringify(useCase)}`);
-      }
-
-      // Check that the use case level is valid.
-      if (useCase.level !== 1 && useCase.level !== 2 && useCase.level !== 3) {
-        throw new Error(`Use case level is incorrect. Use case: ${JSON.stringify(useCase)}`);
-      }
-
-      // Check that the visibility, implementation, effectiveness and IN/THR/OUT impact are empty or a number from 0 to 100.
-      // Older versions of PRISMA could save empty impacts as NaN (.nan); those are read as empty.
-      for (const field of PERCENTAGE_FIELDS) {
-        if (Number.isNaN(useCase[field])) {
-          delete useCase[field];
-        }
-        const problem = percentageProblem(useCase[field]);
-        if (problem) {
-          throw new Error(
-            `Use case "${useCase.id}" in domain "${useCase.domain}": ${field} "${useCase[field]}" is not valid; ${problem}.`,
-          );
-        }
-      }
-
-      // If visibilityFromAttackTechniqueOverride is not set, use the default value 'false'.
-      if (!useCase.visibilityFromAttackTechniqueOverride) {
-        useCase.visibilityFromAttackTechniqueOverride = false;
-      }
-
-      // Ensure that visibilityFromAttackTechniqueOverride is a boolean.
-      if (typeof useCase.visibilityFromAttackTechniqueOverride !== 'boolean') {
-        throw new Error(
-          `Use case has an invalid (non-boolean) value for property visibilityFromAttackTechniqueOverride. Use case: ${JSON.stringify(useCase)}`,
-        );
-      }
-
-      // A technique must exist in the domain. Without one, it is 'none'.
-      if (
-        hasTechnique(useCase) &&
-        !tactics.domainTechniqueByIdMap(useCase.domain).hasOwnProperty(useCase.attackTechniqueId)
-      ) {
-        throw new Error(
-          `Use case attackTechniqueId "${useCase.attackTechniqueId}" does not exist in the specified domain. Use case: ${JSON.stringify(useCase)}`,
-        );
-      }
-      useCase.attackTechniqueId ||= 'none';
+      fillInDefaults(useCase);
       takeTechniqueVisibility(useCase);
-
-      // Add a unique ID (uid) to the use case, and add it to the store.
       useCase.uid = uuidv4();
       this.useCases.push(useCase);
-
-      // Recalculate the derived values (an import recalculates once, after adding all use cases).
       if (recalculate) {
         this.recalculateAll();
       }
     },
 
     // Removes the use cases, and recalculates the values that depended on them once, also for a whole sheet. Their
-    // child use cases are kept and lose their parent; the editor warns about this before deleting.
+    // child use cases are kept and lose their parent; the sheet says which (see useSheetDelete.ts).
     removeUseCasesByUid(uids: string[]) {
       const known = new Set(this.useCases.map((useCase) => useCase.uid));
       const unknown = uids.find((uid) => !known.has(uid));
@@ -396,7 +317,7 @@ export const magmaStore = defineStore('magma', {
 
     // Takes the visibility of the L3 use cases from their techniques again, after another DeTT&CT file was loaded (see
     // takeTechniqueVisibility), and recalculates.
-    updateAllL3UseCasesBasedOnDettectVisibility() {
+    refreshTechniqueVisibilities() {
       this.useCasesOnLevel(3).forEach(takeTechniqueVisibility);
       this.recalculateAll();
     },
@@ -456,7 +377,7 @@ export const magmaStore = defineStore('magma', {
     restoreStep({ step, history }: { step: Step<string>; history: History<string> }) {
       this.history = history;
       this.useCases = JSON.parse(step.state);
-      this.updateAllL3UseCasesBasedOnDettectVisibility();
+      this.refreshTechniqueVisibilities();
       this.activeTab = step.place.tab;
       tacticsStore().setDomain(step.place.domain);
     },

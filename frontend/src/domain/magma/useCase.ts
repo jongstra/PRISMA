@@ -4,6 +4,20 @@
 // a visibility from the DeTT&CT file is stored as text with two decimals ('45.00'); the calculations use Number().
 export type Percentage = number | string | null;
 
+/**
+ * The percentages of a use case that are typed in the sheets or read from a file: the scores of a rule (L3), and the IN,
+ * THR and OUT impacts of a business risk (L1). The others are calculated.
+ */
+export const TYPED_PERCENTAGES = [
+  'visibility',
+  'implementation',
+  'effectiveness',
+  'inImpact',
+  'thrImpact',
+  'outImpact',
+] as const;
+export type TypedPercentage = (typeof TYPED_PERCENTAGES)[number];
+
 export interface UseCase {
   domain: string;
   id: string;
@@ -27,8 +41,8 @@ export interface UseCase {
   risk?: number;
 }
 
-// A use case as it is read from a MaGMa file: each field can be missing or have the wrong type, until the store checks it
-// (addExistingUseCase in stores/magma.ts).
+// A use case as it is read from a MaGMa file: each field can be missing or have the wrong type, until it is checked when
+// it is added (useCaseProblem in validation.ts).
 export type UseCaseFromFile = Partial<Record<keyof UseCase, unknown>>;
 
 // The result of adding use cases from a file: how many were added, why the others were not, and warnings about the

@@ -61,7 +61,7 @@ export function averageVisibilityPercentage(techniques: TechniqueLike[]): number
 
 export interface PlatformTechnique extends TechniqueLike {
   external_id: string;
-  platforms?: string[];
+  platforms?: string[] | null;
 }
 
 /**

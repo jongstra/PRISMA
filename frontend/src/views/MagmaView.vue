@@ -15,7 +15,7 @@ const sheet = computed(() => (isSheet(magma.activeTab) ? magma.activeTab : null)
 // Add the permanent IN and THR use cases (when there are no use cases yet), and update the visibility of the L3 use
 // cases and their parents from the DeTT&CT visibility, which may have changed on the DeTT&CT page.
 magma.initializeDefaultUseCases();
-magma.updateAllL3UseCasesBasedOnDettectVisibility();
+magma.refreshTechniqueVisibilities();
 </script>
 
 <template>

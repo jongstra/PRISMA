@@ -14,7 +14,7 @@ export function useSheetFocus(scroll: Ref<HTMLElement | null>, grid: SheetGrid) 
   /**
    * Scrolls a cell into view. The browser only scrolls to a cell that is out of view; one under the frozen columns or
    * header counts as in view. Scrolled into view, it lands beside them (scroll-margin-left and scroll-padding-top, see
-   * the styles); a frozen cell is always in view, so the sheet keeps its place.
+   * UseCaseTable.css); a frozen cell is always in view, so the sheet keeps its place.
    */
   const scrollToCell = (cell: Cell, behavior: ScrollBehavior = 'auto') =>
     cellElement(cell)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior });

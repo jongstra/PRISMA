@@ -8,7 +8,7 @@ import { readDettectFile } from '@/domain/attack/dettect';
 export interface SubTechnique {
   name: string;
   external_id: string;
-  platforms: string[];
+  platforms: string[] | null; // null for a technique that ATT&CK gives no platforms (in v17.1: ICS T0895)
   groups: string[];
   occurrence_groups: number;
   software: string[];

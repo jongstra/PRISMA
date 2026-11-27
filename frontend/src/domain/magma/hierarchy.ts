@@ -20,9 +20,9 @@ export interface ChildCount {
 }
 
 /**
- * The number of children and grandchildren of each use case (see isChildOf), by uid, counted in one pass. A use case that lists a parent
- * twice counts once, and so does a grandchild under two of its children. When two use cases share an ID, both get the
- * children that name it.
+ * The number of children and grandchildren of each use case (see isChildOf), by uid, counted in one pass. A use case
+ * that lists a parent twice counts once, and so does a grandchild under two of its children. When two use cases share
+ * an ID, both get the children that name it.
  */
 export function childCounts(useCases: HierarchyUseCase[]): Map<string, ChildCount> {
   const place = (domain: string, level: number, id: string) => `${domain}|${level}|${id}`;

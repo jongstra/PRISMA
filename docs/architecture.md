@@ -64,7 +64,7 @@ Three agreements keep it this way:
 
 Five habits keep the code easy to read and change:
 
-- **No file past 1,000 lines.** Split it before it gets there: a component into composables (`use…` files) or smaller components, and its styles into a file of their own, as the sheets do (`components/magma/UseCaseTable.vue`).
+- **No file past 1,000 lines.** Split it before it gets there: a component into composables (`use…` files) or smaller components, and its styles into a file of their own, as the sheets do (`components/magma/UseCaseTable.vue`). One test file is still over it (`components/magma/__tests__/UseCaseTable.test.ts`); split it when it next grows.
 - **How a column of the sheets behaves comes from its kind**, not from checks on its field name. Each column has a kind (`components/magma/useCaseColumns.ts`), and the rules per kind are in one place (`cellRules.ts`, `pastedValues.ts`). A new column gets a kind; a new kind gets its case in those rules.
 - **What follows from other data is worked out, not stored.** For example, whether a visibility comes from the ATT&CK technique follows from the technique and the Override switch (`domain/magma/useCase.ts`), so it cannot go out of date.
 - **A look that repeats is written once:** the switches (`.switch` in `assets/main.css`, in two sizes), a technique in the matrix and the heatmap (`components/common/techniqueButton.css`), and their tactic columns (`components/common/MatrixColumn.vue`).

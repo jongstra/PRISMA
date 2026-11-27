@@ -7,6 +7,7 @@
 // cut and paste (see cellRules.ts and pastedValues.ts). A column of a new kind is added here, not with an if on its
 // field somewhere in the sheet.
 
+import type { TypedPercentage } from '@/domain/magma/useCase';
 import type { SheetLevel } from '@/stores/magmaTabs';
 
 /** The calculated percentages of a use case: the averages of L1 and L2, and the weight and potential of every level. */
@@ -24,7 +25,7 @@ export type UseCaseColumn = ColumnBase &
     | { kind: 'text'; field: 'name' | 'description' | 'dataSource'; multiline?: true }
     | {
         kind: 'percentage'; // typed as text, see percentageInput.ts
-        field: 'visibility' | 'implementation' | 'effectiveness' | 'inImpact' | 'thrImpact' | 'outImpact';
+        field: TypedPercentage;
         impact?: true; // IN, THR or OUT impact: not applicable to IN and THR, and the three must add up to 100
         fromTechnique?: true; // the visibility of a rule: taken from its ATT&CK technique unless Override is on
       }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tacticsStore } from '@/stores/tactics';
+import { tacticsStore, type Technique } from '@/stores/tactics';
 import { magmaStore } from '@/stores/magma';
 import { ref, computed } from 'vue';
 import { ancestorCounts, heatmapValue } from '@/domain/magma/heatmap';
@@ -10,9 +10,11 @@ import TechniqueTag from '@/components/common/TechniqueTag.vue';
 import { hoverTag } from '@/components/common/useTagHover';
 import TechniqueTooltip from '@/components/common/TechniqueTooltip.vue';
 import { useTechniqueTooltip } from '@/components/common/useTechniqueTooltip';
+import { plural } from '@/components/common/plural';
+import { matchesSearch } from '@/components/common/techniqueSearch';
 
 const store = tacticsStore();
-const props = defineProps(['technique']);
+const props = defineProps<{ technique: Technique }>();
 const magma = magmaStore();
 
 // The heatmap only shows technique buttons once the catalog is loaded, so the domain exists here.
@@ -62,7 +64,6 @@ const useCaseCounts = computed(() => {
   return { l3: useCases.length, onSubTechniques, ...ancestorCounts(useCases, magma.useCases) };
 });
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 // The groups in the tooltip, as in the DeTT&CT matrix: hovering one rings its techniques, and a click selects it in the
 // heatmap's own selection (the one of its Search groups box).
 const isGroupSelected = (name: string) => !!domain.groups.find((group) => group.name === name)?.selectedInMagmaHeatmap;
@@ -73,51 +74,37 @@ const toggleGroupSelected = (name: string) => {
   }
 };
 
+// Whether the filters of the heatmap show the technique: the minimum score (a technique without use cases counts as 0),
+// the search field, the selected groups while the switch of the Search groups box is on, and the switch "with use case"
+// in the Techniques box, which hides the techniques without L3 use cases (and keeps those with use cases at 0%, which
+// the minimum score would hide).
 const showButton = computed(() => {
-  // The heatmap value of the technique (based on the heatmap style checkmarks); 0 when there are no related use cases.
-  const currentValue = value.value ?? 0;
-
-  // Compute whether the button should be shown based on its current value (based on the heatmap style checkmarks) and the heatmapFilterValue.
-  const valueFilterResult = currentValue >= magma.heatmapFilterValue;
-
-  const searchQueryFilterResult =
-    !magma.heatmapSearchQuery || // There is no search query.
-    props.technique.name.toLowerCase().includes(magma.heatmapSearchQuery.toLowerCase()) || // The search query matches on the technique name.
-    props.technique.external_id.toLowerCase().includes(magma.heatmapSearchQuery.toLowerCase()); // The search query matches on the technique ID.
-
-  // When the group tool mask toggle (domain.only_show_selected_groups_magma_heatmap) is switch to 'true', we want to hide all techniques that are not covered by the selected groups.
-  const groupMaskFilterResult = !(
-    domain.only_show_selected_groups_magma_heatmap &&
-    !store.selectedGroupsTechniquesSetMagmaHeatmap.has(props.technique.name)
+  const { technique } = props;
+  const ofSelectedGroups =
+    !domain.only_show_selected_groups_magma_heatmap ||
+    store.selectedGroupsTechniquesSetMagmaHeatmap.has(technique.name);
+  const withUseCase = !magma.heatmapOnlyWithUseCases || relatedUseCases.value.length > 0;
+  return (
+    (value.value ?? 0) >= magma.heatmapFilterValue &&
+    matchesSearch(technique, magma.heatmapSearchQuery) &&
+    ofSelectedGroups &&
+    withUseCase
   );
-
-  // The switch "with use case" in the Techniques box hides the techniques without L3 use cases (and keeps those with
-  // use cases at 0%, which the minimum score would hide).
-  const useCaseFilterResult = !magma.heatmapOnlyWithUseCases || relatedUseCases.value.length > 0;
-
-  return valueFilterResult && searchQueryFilterResult && groupMaskFilterResult && useCaseFilterResult;
 });
-
-const occursInSelectedGroups = () => {
-  if (store.selectedGroupsTechniquesSetMagmaHeatmap.has(props.technique.name)) {
-    return true;
-  } else {
-    return false;
-  }
-};
 </script>
 
 <template>
   <button
     v-if="showButton"
     ref="buttonRef"
+    class="technique-button"
     :style="getButtonStyle()"
     @click="togglePin"
     @mouseenter="showTooltip"
     @mouseleave="hideTooltip"
     :class="{
       pinned,
-      'occurs-in-selected-groups': occursInSelectedGroups(),
+      'occurs-in-selected-groups': store.selectedGroupsTechniquesSetMagmaHeatmap.has(technique.name),
       'occurs-in-hovered-groups': store.hoveredGroupsTechniquesSet.has(technique.name),
       'has-use-cases': relatedUseCases.length > 0,
     }"
@@ -180,7 +167,7 @@ const occursInSelectedGroups = () => {
 
 <style scoped>
 /* In the heatmap, a technique is centred in its column (in the DeTT&CT matrix it stays at the left). */
-button {
+.technique-button {
   margin-inline: auto;
 }
 </style>

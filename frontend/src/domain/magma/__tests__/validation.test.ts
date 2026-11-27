@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { findMultipleParents, findParentCycles, findUnknownParents, percentageProblem } from '../validation';
+import type { UseCase } from '../useCase';
+import {
+  fillInDefaults,
+  findMultipleParents,
+  findParentCycles,
+  findUnknownParents,
+  percentageProblem,
+  useCaseProblem,
+  type UseCaseChecks,
+} from '../validation';
 
 const DOMAIN = 'enterprise-attack';
 const useCase = (id: string, parentIds: unknown = [], domain = DOMAIN) => ({ domain, id, parentIds });
@@ -15,6 +24,72 @@ describe('percentageProblem', () => {
     for (const value of ['abc', '0x5F', '1e2', '72,5', -5, 150, 100.01, NaN, Infinity, true, [50], {}]) {
       expect(percentageProblem(value), String(value)).toBe('it must be a number from 0 to 100');
     }
+  });
+});
+
+describe('useCaseProblem', () => {
+  // DOS-1 is taken in Enterprise, and T1566 is the only technique there.
+  const checks: UseCaseChecks = {
+    idTaken: (id, domain) => id === 'DOS-1' && domain === DOMAIN,
+    techniqueExists: (techniqueId, domain) => techniqueId === 'T1566' && domain === DOMAIN,
+  };
+  const problemOf = (fields: Record<string, unknown>) =>
+    useCaseProblem({ domain: DOMAIN, id: 'R-1', level: 3, ...fields } as unknown as UseCase, checks);
+
+  it('accepts a complete use case, and one that leaves out what fillInDefaults fills in', () => {
+    expect(
+      problemOf({ attackTechniqueId: 'T1566', visibilityFromAttackTechniqueOverride: true, visibility: '45' }),
+    ).toBeNull();
+    expect(problemOf({})).toBeNull();
+    expect(
+      problemOf({ attackTechniqueId: 'none', visibilityFromAttackTechniqueOverride: 0, inImpact: NaN }),
+    ).toBeNull();
+    expect(problemOf({ id: 'DOS-1', domain: 'mobile-attack' })).toBeNull(); // an ID is only taken in its own domain
+  });
+
+  it('says why a use case cannot be added, the first problem only', () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ domain: 'pre-attack' }, 'Use case domain "pre-attack" is not supported. Please use one of:'],
+      [{ id: '' }, 'The use case has no ID.'],
+      [{ id: 'R 1' }, 'The ID "R 1" is not valid: an ID cannot contain spaces or commas.'],
+      [{ parentIds: [{}] }, 'The parent {} of use case "R-1" is not valid'],
+      [{ id: 'DOS-1' }, 'Use case with id "DOS-1" in domain "enterprise-attack" already exists.'],
+      [{ level: undefined }, 'No use case level found.'],
+      [{ level: 4 }, 'Use case level is incorrect.'],
+      [{ visibility: 150 }, 'Use case "R-1" in domain "enterprise-attack": visibility "150" is not valid;'],
+      [{ visibilityFromAttackTechniqueOverride: 'yes' }, 'Use case has an invalid (non-boolean) value'],
+      [{ attackTechniqueId: 'T9999' }, 'Use case attackTechniqueId "T9999" does not exist in the specified domain.'],
+      [{ domain: 'pre-attack', level: 4 }, 'Use case domain "pre-attack" is not supported.'],
+    ];
+    for (const [fields, problem] of cases) {
+      expect(problemOf(fields), JSON.stringify(fields)).toContain(problem);
+    }
+  });
+
+  it('shows the use case as it is in the file in its problem', () => {
+    expect(problemOf({ level: 4 })).toMatch(/Use case: \{"domain":"enterprise-attack","id":"R-1","level":4\}$/);
+  });
+});
+
+describe('fillInDefaults', () => {
+  it('leaves out an empty percentage saved as NaN, turns Override off unless it is on, and gives no technique as none', () => {
+    const useCase = { domain: DOMAIN, id: 'R-1', level: 1, inImpact: NaN, thrImpact: 50 } as unknown as UseCase;
+    fillInDefaults(useCase);
+    expect(useCase).toEqual({
+      domain: DOMAIN,
+      id: 'R-1',
+      level: 1,
+      thrImpact: 50,
+      visibilityFromAttackTechniqueOverride: false,
+      attackTechniqueId: 'none',
+    });
+  });
+
+  it('keeps what is filled in', () => {
+    const fields = { visibilityFromAttackTechniqueOverride: true, attackTechniqueId: 'T1566', visibility: '45' };
+    const useCase = { domain: DOMAIN, id: 'R-1', level: 3, ...fields } as UseCase;
+    fillInDefaults(useCase);
+    expect(useCase).toEqual({ domain: DOMAIN, id: 'R-1', level: 3, ...fields });
   });
 });
 

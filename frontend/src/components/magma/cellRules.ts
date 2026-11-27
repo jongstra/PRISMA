@@ -14,13 +14,13 @@ export type CellValue = string | string[] | boolean;
 export type ChildCounts = Map<string, ChildCount>;
 
 /** A percentage as a calculated cell shows it, with two decimals (null shows as 0.00, undefined as NaN). */
-export const shownPercentage = (value: unknown) => Number(value).toFixed(2);
+const shownPercentage = (value: unknown) => Number(value).toFixed(2);
 
 /**
  * Whether a cell does not apply to its use case: the impacts and the risk of the permanent IN and THR. Their cells are
  * hatched in grey, like 'n/a' in the legends, and empty.
  */
-export const notApplicable = (useCase: UseCase, column: UseCaseColumn) =>
+const notApplicable = (useCase: UseCase, column: UseCaseColumn) =>
   !!useCase.permanent && ((column.kind === 'percentage' && !!column.impact) || column.kind === 'risk');
 
 /**
@@ -62,7 +62,7 @@ export function indexIds(useCases: UseCase[]): IdIndex {
 }
 
 /**
- * The state of a cell, which its colour shows (see the styles of UseCaseTable.vue): it does not apply (hatched in grey),
+ * The state of a cell, which its colour shows (see UseCaseTable.css): it does not apply (hatched in grey),
  * it needs attention (light red: impacts that do not add up to 100, a duplicate ID, a missing parent or one on the wrong
  * level), it is calculated or cannot be changed (yellow), or it is a normal cell.
  */

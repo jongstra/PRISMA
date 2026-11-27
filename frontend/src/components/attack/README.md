@@ -4,8 +4,8 @@ Components of the DeTT&CT page: the ATT&CK matrix with visibility, and its filte
 
 | Name | Description |
 |---|---|
-| [`__tests__/`](__tests__/) | Tests for the texts of the controls, the start positions of the sliders and the visibility colours |
-| [`controlValues.ts`](controlValues.ts) | The texts of the controls: the slider values and what the platforms filter lets through |
+| [`__tests__/`](__tests__/) | Tests for the texts of the controls and which techniques the minimum total occurrence shows, the start positions of the sliders, the visibility colours and their explanation, and the technique button (a technique without platforms) |
+| [`controlValues.ts`](controlValues.ts) | The texts of the controls: the slider values and what the platforms filter lets through; and which techniques the minimum total occurrence shows |
 | [`FileUploadButtonYaml.vue`](FileUploadButtonYaml.vue) | Loads a DeTT&CT data source file |
 | [`SearchBar.vue`](SearchBar.vue) | Searches techniques by name or ID |
 | [`TacticColumn.vue`](TacticColumn.vue) | One tactic column of the matrix (see `common/MatrixColumn.vue`), with the tactic's visibility in its chip |

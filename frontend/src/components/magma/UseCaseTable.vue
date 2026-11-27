@@ -124,7 +124,7 @@ const deletableSelected = computed(() =>
     .filter((useCase): useCase is UseCase => !!useCase && !useCase.permanent),
 );
 
-const onSheetKeydown = sheetKeydown(grid, focus, selection);
+const onSheetKeydown = sheetKeydown(grid, selection, focus);
 const changes = useSheetChanges(grid, selection);
 const { changeValue, onTextInput, onPercentageInput } = changes;
 const { idPreview, previewId, shownId, clearIdDraft, onIdInput, onIdKeydown, renameUseCase } = useIdEditing(

@@ -1,5 +1,8 @@
 // Validation of MaGMa use cases, for example when they are imported from a YAML file.
 
+import { SUPPORTED_DOMAINS } from '@/domain/domains';
+import { hasTechnique, TYPED_PERCENTAGES, type UseCase } from './useCase';
+
 export interface UseCaseReference {
   domain: string;
   id: string;
@@ -17,7 +20,8 @@ function parentIdsOf(useCase: UseCaseReference): string[] {
 /**
  * Reads what is clearly meant in a use case from a file written by hand or by another script, in place: an ID written
  * as a number (id: 123) is text, a parent written as text or a number (parentIds: DOS-1) is a list of one, an empty
- * parent is no parent, and spaces around an ID go, as in the sheets. What is still not valid is refused when the use case is added (see idProblem and parentProblem).
+ * parent is no parent, and spaces around an ID go, as in the sheets. What is still not valid is refused when the use
+ * case is added (see useCaseProblem).
  */
 export function readAsMeant(useCase: { id?: unknown; parentIds?: unknown }): void {
   const asText = (value: unknown) =>
@@ -44,7 +48,7 @@ export function readAsMeant(useCase: { id?: unknown; parentIds?: unknown }): voi
  * references, also in the lists of the Excel template), and not "none", which means no parent. The sheets refuse the
  * same IDs.
  */
-export function idProblem(id: unknown): string | null {
+function idProblem(id: unknown): string | null {
   const reason =
     typeof id !== 'string'
       ? 'an ID is text, such as DOS-1'
@@ -57,7 +61,7 @@ export function idProblem(id: unknown): string | null {
 }
 
 /** Why the parent of a use case from a file is not valid, or null when it is: a list of IDs, or none. */
-export function parentProblem(useCase: { id: string; parentIds?: unknown }): string | null {
+function parentProblem(useCase: { id: string; parentIds?: unknown }): string | null {
   const parents = useCase.parentIds;
   const wrong = Array.isArray(parents) ? parents.find((parent) => typeof parent !== 'string') : parents;
   return wrong === undefined
@@ -84,6 +88,73 @@ export function percentageProblem(value: unknown): string | null {
     return 'it must be a number from 0 to 100';
   }
   return null;
+}
+
+/** What checking a use case from a file needs to know about the other use cases and the ATT&CK catalog. */
+export interface UseCaseChecks {
+  idTaken: (id: string, domain: string) => boolean; // another use case in the domain has this ID
+  techniqueExists: (techniqueId: string, domain: string) => boolean; // the catalog of the domain has this technique
+}
+
+/**
+ * Why a use case from a file cannot be added, or null when it can. Its domain is supported, its ID is valid and not taken
+ * in the domain, its parents are IDs, its level is 1, 2 or 3, its percentages are empty or a number from 0 to 100 (an
+ * empty one saved as NaN by older versions of PRISMA too), Override is on or off (or left out), and a technique exists in
+ * the domain. First readAsMeant reads what is clearly meant; once the use case passes, fillInDefaults fills in the rest.
+ */
+export function useCaseProblem(useCase: UseCase, { idTaken, techniqueExists }: UseCaseChecks): string | null {
+  const { domain, id, level } = useCase;
+  const asText = () => `Use case: ${JSON.stringify(useCase)}`;
+  if (!SUPPORTED_DOMAINS.includes(domain)) {
+    const domains = SUPPORTED_DOMAINS.map((supported) => `'${supported}'`).join(', ');
+    return `Use case domain "${domain}" is not supported. Please use one of: ${domains}. ${asText()}`;
+  }
+  if (!id) {
+    return `The use case has no ID. ${asText()}`;
+  }
+  const idOrParentProblem = idProblem(id) ?? parentProblem(useCase);
+  if (idOrParentProblem) {
+    return idOrParentProblem;
+  }
+  if (idTaken(id, domain)) {
+    return `Use case with id "${id}" in domain "${domain}" already exists. ${asText()}`;
+  }
+  if (!level) {
+    return `No use case level found. ${asText()}`;
+  }
+  if (level !== 1 && level !== 2 && level !== 3) {
+    return `Use case level is incorrect. ${asText()}`;
+  }
+  for (const field of TYPED_PERCENTAGES) {
+    const value = useCase[field];
+    const problem = Number.isNaN(value) ? null : percentageProblem(value);
+    if (problem) {
+      return `Use case "${id}" in domain "${domain}": ${field} "${value}" is not valid; ${problem}.`;
+    }
+  }
+  const override = useCase.visibilityFromAttackTechniqueOverride;
+  if (override && typeof override !== 'boolean') {
+    return `Use case has an invalid (non-boolean) value for property visibilityFromAttackTechniqueOverride. ${asText()}`;
+  }
+  if (hasTechnique(useCase) && !techniqueExists(useCase.attackTechniqueId, domain)) {
+    return `Use case attackTechniqueId "${useCase.attackTechniqueId}" does not exist in the specified domain. ${asText()}`;
+  }
+  return null;
+}
+
+/**
+ * Fills in, in place, what a use case from a file may leave out, once it passed useCaseProblem: an empty percentage saved
+ * as NaN by older versions of PRISMA is left out, Override is off unless it is on, and without a technique the
+ * technique is 'none'.
+ */
+export function fillInDefaults(useCase: UseCase): void {
+  for (const field of TYPED_PERCENTAGES) {
+    if (Number.isNaN(useCase[field])) {
+      delete useCase[field];
+    }
+  }
+  useCase.visibilityFromAttackTechniqueOverride ||= false;
+  useCase.attackTechniqueId ||= 'none';
 }
 
 /**

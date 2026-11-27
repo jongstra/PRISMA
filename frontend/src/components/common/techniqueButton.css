@@ -1,8 +1,8 @@
 /* A technique in the DeTT&CT matrix (attack/TechniqueButton.vue) and in the MaGMa heatmap (magma/heatmap/HeatmapButton.vue):
    the same button in both, with its states. A button can have an inner red line (a selected group) and an outer ring
    (use cases, the mouse, or a group or data component hovered in the tooltip) at the same time: each is a variable, and
-   box-shadow shows both. */
-button {
+   box-shadow shows both. Both components give their button the class technique-button. */
+.technique-button {
   --inner-line: 0 0 transparent;
   --outer-ring: 0 0 transparent;
   display: block; /* not on a line of text: Safari places a button's text baseline differently, which shifted the columns */
@@ -23,17 +23,17 @@ button {
    still stands out from techniques without use cases. The extra 1px is drawn outside the normal border, so the button
    keeps its size, and the red border of a selected group (below) stays visible inside it. The ring of the mouse (below)
    replaces it. */
-button.has-use-cases {
+.technique-button.has-use-cases {
   border-color: rgb(42, 42, 42);
   --outer-ring: 0 0 0 1px rgb(42, 42, 42);
 }
 
 /* Under the mouse, or with its tooltip pinned: lifted 2px, a little bigger and darker, with a dark ring, above the other
    techniques. A pinned technique keeps it while a group or data component is hovered in its tooltip (below). */
-button:hover,
-button.pinned,
-button.occurs-in-hovered-groups.pinned,
-button.occurs-in-hovered-components.pinned {
+.technique-button:hover,
+.technique-button.pinned,
+.technique-button.occurs-in-hovered-groups.pinned,
+.technique-button.occurs-in-hovered-components.pinned {
   transform: translate(0px, -2px) scale(1.04);
   --outer-ring: rgba(0, 0, 0, 0.16) 0px 1px 3px, rgb(51, 51, 51) 0px 0px 0px 2.5px;
   filter: brightness(0.88);
@@ -41,19 +41,19 @@ button.occurs-in-hovered-components.pinned {
 }
 
 /* The techniques of a group, or (in the DeTT&CT matrix) a data component, hovered in a pinned tooltip: an orange ring. */
-button.occurs-in-hovered-groups,
-button.occurs-in-hovered-components {
+.technique-button.occurs-in-hovered-groups,
+.technique-button.occurs-in-hovered-components {
   --outer-ring: 0px 0px 3px 3px rgba(255, 174, 0, 1);
 }
 
 /* A selected group: a red border with a thin red line inside it, 2px together. */
-button.occurs-in-selected-groups {
+.technique-button.occurs-in-selected-groups {
   border-color: red;
   --inner-line: inset 0 0 0 0.5px red;
 }
 
 /* In the DeTT&CT matrix, a selected data component: a green line just inside the border. */
-button.occurs-in-selected-components {
+.technique-button.occurs-in-selected-components {
   outline: 2px solid #03c03cd2;
   outline-offset: -4px;
 }
