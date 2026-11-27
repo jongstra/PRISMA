@@ -220,7 +220,7 @@ const importYaml = async (event: Event) => {
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: 0.1s;
+  /* No fade, as in the header (App.vue): the chosen tab moves at once. */
 }
 
 .sheet-tab:hover {

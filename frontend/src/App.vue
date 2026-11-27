@@ -132,7 +132,9 @@ onBeforeUnmount(() => {
   font-weight: 600;
   text-align: center;
   cursor: pointer;
-  transition: 0.1s;
+  /* The choice moves at once: with a fade, the old and the new button were both half purple for a moment. This also
+     keeps out the fade of the links (a in main.css), as the navigation buttons are links. */
+  transition: none;
 }
 
 .nav:hover,
