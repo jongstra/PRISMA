@@ -146,7 +146,7 @@ PRISMA aims for pragmatism and simplicity for the end user. Its design is opinio
 - Tools: a Python notebook that builds the ATT&CK catalog, and Python scripts that convert Excel files to MaGMa YAML.
 
 ## Credits
-- Software Development: Thomas Jongstra
+- Software Development: [Thomas Jongstra](https://mindmatter.nl/about/) · [PRISMA website](https://mindmatter.nl/prisma/)
 - Conceptual Guidance: Rob van Os
 - Overarching project (an inventory of cyber resilience capabilities across government departments): Rob van Os, Raymond Bierens & Tony van der Togt
 
