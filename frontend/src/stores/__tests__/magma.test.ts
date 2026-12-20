@@ -199,6 +199,41 @@ describe('magma store: invalid data is rejected on import, with the reason', () 
     expect(magma.getUseCaseById('BIZ', domain)?.risk).toBeCloseTo(50); // Only AS-TEXT counts: 50% × 100% × 100%.
   });
 
+  it('excludes rejected duplicates before finding parent cycles and ignores empty parent markers', () => {
+    const { magma } = setUpStores();
+    const domain = 'enterprise-attack';
+    const result = load(magma, [
+      { domain, level: 2, id: 'P' },
+      { domain, level: 3, id: 'A', parentIds: ['none', '', 'P', 'P'], implementation: 73 },
+      { domain, level: 99, id: 'P', parentIds: ['A'] },
+    ]);
+    expect(result.imported).toBe(2);
+    expect(result.failed).toHaveLength(1);
+    expect(result.warnings).toEqual([]);
+    expect(magma.getUseCaseById('A', domain)?.parentIds).toEqual(['P']);
+    expect(magma.getUseCaseById('P', domain)?.implementation).toBe(73);
+  });
+
+  it('refuses numeric IDs and parents that would be rounded to another ID', () => {
+    const { magma } = setUpStores();
+    const domain = 'enterprise-attack';
+    const result = load(
+      magma,
+      readFile(
+        [
+          `- {domain: ${domain},level: 2,id: "9007199254740992"}`,
+          `- {domain: ${domain},level: 2,id: "9007199254740993"}`,
+          `- {domain: ${domain},level: 3,id: A,parentIds: [9007199254740993]}`,
+          `- {domain: ${domain},level: 3,id: 9007199254740997}`,
+          `- {domain: ${domain},level: 3,id: B,parentIds: ["9007199254740993"]}`,
+        ].join('\n'),
+      ),
+    );
+    expect(result.failed).toHaveLength(2);
+    expect(result.failed.every((message) => /quot/i.test(message))).toBe(true);
+    expect(magma.getUseCaseById('B', domain)?.parentIds).toEqual(['9007199254740993']);
+  });
+
   it('warns about use cases with more than one parent', () => {
     const { magma } = setUpStores();
     const message = summaryText(

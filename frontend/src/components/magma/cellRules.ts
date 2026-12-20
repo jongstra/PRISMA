@@ -121,8 +121,16 @@ export function cellText(useCase: UseCase, column: UseCaseColumn, counts: ChildC
   switch (column.kind) {
     case 'id':
     case 'text':
-    case 'percentage':
-      return String(useCase[column.field] ?? ''); // a number from a file is shown as text
+      return String(useCase[column.field] ?? '');
+    case 'percentage': {
+      const value = useCase[column.field];
+      // Small numbers from YAML may stringify as 1e-7. The editor accepts plain decimal notation.
+      if (typeof value === 'number' && String(value).includes('e-')) {
+        const [digits, power] = String(value).split('e-');
+        return '0.' + '0'.repeat(Number(power) - 1) + digits!.replace('.', '');
+      }
+      return String(value ?? '');
+    } // a number from a file is shown as text
     case 'parent':
       return (useCase.parentIds ?? []).filter(chosenId).join(', ');
     case 'technique':

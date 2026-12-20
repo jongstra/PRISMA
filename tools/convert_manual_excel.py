@@ -37,7 +37,10 @@ def read_techniques(value):
         techniques = None
     if not isinstance(techniques, list) or not all(isinstance(technique, str) for technique in techniques):
         return [], f"its techniques \"{value}\" are not a list such as ['T1059', 'T1105']"
-    return techniques, None
+    ids = [technique.strip().upper() for technique in techniques]
+    if '' in ids:
+        return [], 'its techniques include an empty ID'
+    return ids, None
 
 
 def process_data(df, domain):

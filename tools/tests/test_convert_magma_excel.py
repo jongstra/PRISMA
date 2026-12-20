@@ -125,22 +125,47 @@ def test_native_excel_errors_stop_conversion_before_values_are_lost(tmp_path):
 def test_text_ids_and_parent_references_survive_excel_and_yaml(tmp_path):
     book = load_workbook(TEMPLATE, data_only=True)
     sheet = book['L3 UC']
+    book['L2 UC']['C42'], book['L2 UC']['B42'] = '009', 'FIN'
     identifiers = ['007', '7', '008', '1e10', '1.e3', '-.5', '+.5', '0o777']
     for i, identifier in enumerate(identifiers, 3):
         sheet[f'F{i}'] = identifier
         sheet[f'G{i}'] = 'NA'
-        sheet[f'E{i}'] = '008'
+        sheet[f'E{i}'] = '009'
     source, output = tmp_path / 'ids.xlsx', tmp_path / 'ids.yaml'
     book.save(source)
     magma_excel.convert(source, output, DOMAIN)
     text = output.read_text()
     rules = [row for row in yaml.safe_load(text) if row['level'] == 3]
     assert [row['id'] for row in rules] == identifiers
-    assert all(row['parentIds'] == ['008'] and row['name'] == 'NA' for row in rules)
+    assert all(row['parentIds'] == ['009'] and row['name'] == 'NA' for row in rules)
     # The browser's YAML 1.2 parser recognizes more numeric forms than PyYAML.
     for identifier in identifiers:
         assert f"id: '{identifier}'" in text
-    assert "- '008'" in text
+    assert "- '009'" in text
+
+
+def test_cyclic_parent_links_preserve_output(tmp_path):
+    book = load_workbook(TEMPLATE, data_only=True)
+    sheet = book['L2 UC']
+    sheet['B2'], sheet['B3'] = sheet['C3'].value, sheet['C2'].value
+    source, output = tmp_path / 'cycle.xlsx', tmp_path / 'previous.yaml'
+    book.save(source)
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match='Parent cycle'):
+        magma_excel.convert(source, output)
+    assert output.read_text() == 'existing data'
+
+
+def test_unknown_technique_in_a_split_rule_preserves_output(tmp_path):
+    book = load_workbook(TEMPLATE, data_only=True)
+    sheet = book['L3 UC']
+    sheet['F3'], sheet['I3'] = 'R', 'T1059, T9999'
+    source, output = tmp_path / 'unknown.xlsx', tmp_path / 'previous.yaml'
+    book.save(source)
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match='T9999'):
+        magma_excel.convert(source, output)
+    assert output.read_text() == 'existing data'
 
 
 def test_a_split_rule_cannot_take_another_rules_id(tmp_path):

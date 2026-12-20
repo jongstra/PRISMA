@@ -1,5 +1,5 @@
 """Tests for the converter of a simple list of detection rules (convert_manual_excel.py)."""
-import json
+from zipfile import ZipFile
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -71,6 +71,41 @@ def test_native_excel_errors_in_a_rule_list_preserve_the_previous_output(tmp_pat
     assert output.read_text() == 'existing data'
 
 
+def test_incorrect_sheet_dimensions_cannot_hide_workbook_errors(tmp_path):
+    book = Workbook()
+    book.active.append(manual_excel.COLUMNS)
+    book.active.append(['Rule', '#DIV/0!', None])
+    original, source = tmp_path / 'original.xlsx', tmp_path / 'incorrect.xlsx'
+    book.save(original)
+    with ZipFile(original) as before, ZipFile(source, 'w') as after:
+        for path in before.namelist():
+            data = before.read(path)
+            if path.endswith('/sheet1.xml'):
+                data = data.replace(b'<dimension ref="A1:C2"', b'<dimension ref="A1:A1"')
+            after.writestr(path, data)
+    with pytest.raises(ValueError, match='B2 contains the Excel error'):
+        manual_excel.convert(source, tmp_path / 'rules.yaml')
+
+
+@pytest.mark.parametrize('techniques', ["['T1059' 'T1105']", "['T1059', 'T9999']", "['T1059', '']"])
+def test_invalid_techniques_preserve_output(tmp_path, techniques):
+    source, output = tmp_path / 'rules.csv', tmp_path / 'previous.yaml'
+    source.write_text(f'displayName;Implementation;techniques\nRule;0.75;{techniques}\n')
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match='technique'):
+        manual_excel.convert(source, output)
+    assert output.read_text() == 'existing data'
+
+
+def test_techniques_are_normalized_and_checked_in_the_chosen_domain(tmp_path):
+    source, output = tmp_path / 'rules.csv', tmp_path / 'rules.yaml'
+    source.write_text("displayName;Implementation;techniques\nRule;0.75;[' t1059.001 ']\n")
+    manual_excel.convert(source, output)
+    assert yaml.safe_load(output.read_text())[0]['attackTechniqueId'] == 'T1059.001'
+    with pytest.raises(ValueError, match='mobile-attack'):
+        manual_excel.convert(source, output, domain='mobile-attack')
+
+
 def test_trailing_empty_cells_in_a_sparse_sheet_stay_empty(tmp_path):
     book = Workbook(write_only=True)
     sheet = book.create_sheet()
@@ -115,9 +150,3 @@ def test_the_example_file_converts(tmp_path):
     usecases = yaml.safe_load(output.read_text())
     assert len(usecases) == 42
     assert {usecase['domain'] for usecase in usecases} == {'enterprise-attack'}
-    # Every technique is in the Enterprise catalog, so the example loads without a failed import.
-    catalog = json.loads((ROOT / 'frontend' / 'public' / 'tactics_and_techniques_by_domain.json').read_text())
-    known = {technique['external_id'] for tactic in catalog['enterprise']['tactics'] for technique in tactic['techniques']}
-    known |= {sub['external_id'] for tactic in catalog['enterprise']['tactics'] for technique in tactic['techniques']
-              for sub in technique.get('sub_techniques', [])}
-    assert {usecase['attackTechniqueId'] for usecase in usecases} - known - {''} == set()

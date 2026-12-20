@@ -64,7 +64,7 @@ PRISMA replaces only domains with at least one accepted row. Before replacing ex
 |---|---|---|
 | `domain` | All | `enterprise-attack`, `mobile-attack` or `ics-attack` (required) |
 | `level` | All | 1, 2 or 3 (required) |
-| `id` | All | Unique within the domain (required); a number such as `123` is read as text. Put quotes around an ID such as `'007'` or `'1.10'`: YAML reads those as the numbers 7 and 1.1 |
+| `id` | All | Unique within the domain (required); a number such as `123` is read as text. Quote IDs and parent IDs such as `'007'` or `'1.10'` to preserve their spelling. Numeric IDs above 9,007,199,254,740,991 in magnitude require quotes |
 | `name`, `description` | All | Optional text. Missing values become empty strings. |
 | `parentIds` | 2, 3 | The ID of the use case one level up, as a list (one ID without the brackets also works). No parent: leave it out, or `[none]` |
 | `inImpact`, `thrImpact`, `outImpact` | 1 | The share of an attack in the IN, THROUGH and OUT phase: 0 to 100, together 100 |
@@ -83,7 +83,7 @@ PRISMA replaces only domains with at least one accepted row. Before replacing ex
 - PRISMA calculates the scores of L1 and L2, the `weight` and the risk itself. **Save MaGMa YAML** also writes the scores and the `weight` (and `impact`, the same as `weight`), for information only; the risk is not saved.
 - An empty percentage counts as 0%. A `.nan` from an older version of PRISMA counts as empty.
 
-**Editing cells.** A sorted sheet keeps its row order while you edit a selection. Clicking Save commits the same ID changes as pressing Enter. Plain text pasted into a description stays in that field, including tabs and line breaks. To paste several descriptions as separate rows, copy the cells as a range from PRISMA or a spreadsheet that supplies table data. PRISMA ranges preserve indentation and all linked parent IDs. The parent picker still chooses one parent.
+**Editing cells.** A sorted sheet keeps its row order while you edit a selection. Clicking Save commits the same ID changes as pressing Enter. Plain text pasted into a description stays in that field, including tabs and line breaks. To paste several descriptions as separate rows, copy the cells as a range from PRISMA or a spreadsheet that supplies table data. PRISMA ranges preserve indentation and all linked parent IDs. The parent picker still chooses one parent. Cutting Override on a linked rule keeps it enabled if manual Visibility is outside the cut. Undo and Redo act on a pending ID rename as one edit.
 
 Pasting a percentage replaces the whole value. Single cells and ranges accept decimals such as `.5`, `2.` and `72,5%`. A value outside 0–100 or malformed text leaves the previous value in place and shows an error.
 
@@ -93,7 +93,7 @@ Pasting a percentage replaces the whole value. Single cells and ranges accept de
 
 Both converters read the saved results of formulas. Recalculate and save the workbook in Excel or LibreOffice before converting it. The MaGMa converter warns when L2 cases have no L1 parent, which can happen when formula results are missing.
 
-Both converters check `.xlsx` input cells for Excel errors before reading values. Empty conversions and invalid fractions stop before any output is written. They preserve text identifiers such as `007` and stop before writing if two rules would receive the same ID after splitting by technique. Save legacy `.xls` files as `.xlsx` first.
+Both converters check `.xlsx` input cells for Excel errors before reading values. Empty conversions, invalid fractions, parent cycles and unknown techniques stop before any output is written. Both tools trim technique IDs and check them in uppercase against the selected domain in the bundled ATT&CK catalog. They preserve text identifiers such as `007` and stop before writing if two rules would receive the same ID after splitting by technique. Save legacy `.xls` files as `.xlsx` first.
 
 **The MaGMa template** ([`templates/`](../templates/)) is converted by `tools/convert_magma_excel.py`, which reads three sheets:
 

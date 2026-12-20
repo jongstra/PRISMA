@@ -18,7 +18,15 @@ export type SheetChanges = ReturnType<typeof useSheetChanges>;
 /** A short message for a change in a sheet, with a button that undoes it, as the undo key does. */
 export function notifySheetChange(title: string, detail?: string) {
   const magma = magmaStore();
-  notifyUndoable(title, detail, () => magma.undo(), undoShortcut());
+  const step = magma.history.undo.at(-1);
+  notifyUndoable(
+    title,
+    detail,
+    () => {
+      if (step && magma.history.undo.at(-1) === step) magma.undo();
+    },
+    undoShortcut(),
+  );
 }
 
 // 'A', 'A and B', 'A, B and C'.
@@ -93,5 +101,8 @@ export function useSheetChanges(grid: SheetGrid, selection: SheetSelection) {
     changeValue(useCase, column, percentage);
   };
 
-  return { changeValue, saveValue, onTextInput, onPercentageInput };
+  const fillSelection = (useCase: UseCase, column: UseCaseColumn, value: CellValue) => {
+    for (const target of changeTargets(useCase, column)) saveValue(target.useCase, target.column, value);
+  };
+  return { changeValue, saveValue, fillSelection, onTextInput, onPercentageInput };
 }

@@ -25,7 +25,7 @@ function parentIdsOf(useCase: UseCaseReference): string[] {
  */
 export function readAsMeant(useCase: { id?: unknown; parentIds?: unknown }): void {
   const asText = (value: unknown) =>
-    typeof value === 'number' && Number.isFinite(value)
+    typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER
       ? String(value)
       : typeof value === 'string'
         ? value.trim()
@@ -39,7 +39,9 @@ export function readAsMeant(useCase: { id?: unknown; parentIds?: unknown }): voi
   } else if (typeof parents === 'string' || typeof parents === 'number') {
     useCase.parentIds = [asText(parents)];
   } else if (Array.isArray(parents)) {
-    useCase.parentIds = [...new Set(parents.map(asText))];
+    const ids = [...new Set(parents.map(asText))];
+    const linked = ids.filter((id) => id !== '' && id !== 'none');
+    useCase.parentIds = linked.length ? linked : ids;
   }
 }
 
@@ -104,6 +106,14 @@ export interface UseCaseChecks {
  */
 export function useCaseProblem(useCase: UseCase, { idTaken, techniqueExists }: UseCaseChecks): string | null {
   const { domain, id, level } = useCase;
+  // YAML may already have rounded an unquoted integer. Never link it to a different case.
+  if (
+    [id, ...(Array.isArray(useCase.parentIds) ? useCase.parentIds : [])].some(
+      (value) => typeof value === 'number' && Math.abs(value) > Number.MAX_SAFE_INTEGER,
+    )
+  ) {
+    return `A numeric ID in "${domain}" is too large to read exactly. Quote large IDs and parent IDs in YAML.`;
+  }
   const asText = () => `Use case: ${JSON.stringify(useCase)}`;
   if (!SUPPORTED_DOMAINS.includes(domain)) {
     const domains = SUPPORTED_DOMAINS.map((supported) => `'${supported}'`).join(', ');

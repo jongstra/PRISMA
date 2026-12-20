@@ -331,6 +331,16 @@ export const magmaStore = defineStore('magma', {
       this.history = recordStep(this.history, { state: this.snapshot(place.domain), description, place }, group);
     },
 
+    // Clipboard operations may be refused or leave every value unchanged. Only a real edit consumes Redo.
+    clipboardEdit(description: string, edit: () => void) {
+      const place = { tab: this.activeTab, domain: tacticsStore().domain };
+      const state = this.snapshot(place.domain);
+      this.batchEdit(edit);
+      if (state === this.snapshot(place.domain)) return false;
+      this.history = recordStep(this.history, { state, description, place });
+      return true;
+    },
+
     endStepGroup() {
       this.history = endGroup(this.history);
     },

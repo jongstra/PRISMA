@@ -5,7 +5,7 @@ import Swal from 'sweetalert2';
 import { computed, ref } from 'vue';
 import { magmaStore } from '@/stores/magma';
 import { levelOf } from '@/stores/magmaTabs';
-import type { UseCase } from '@/domain/magma/useCase';
+import { hasTechnique, type UseCase } from '@/domain/magma/useCase';
 import { tacticsStore } from '@/stores/tactics';
 import { canChange, cellText, emptyValue } from './cellRules';
 import { formatCopiedCells, parseCopiedCells } from './copiedCells';
@@ -34,10 +34,12 @@ export function useSheetClipboard(
 
   // Empties cut cells, as one undo step (see emptyValue): an ID, and the cells that cannot change, keep their value.
   const emptyCells = (useCases: UseCase[], cutColumns: UseCaseColumn[]) => {
-    const count = useCases.length * cutColumns.length;
-    magma.recordStep(count > 1 ? `Cut ${count} cells` : `Cut ${cutColumns[0]!.title} of ${useCases[0]!.id}`);
     for (const useCase of useCases) {
       for (const column of cutColumns) {
+        // Turning off a linked rule's override clears its manual visibility. Keep it when that score
+        // is outside the cut, just as a cut keeps an ID that cannot be emptied.
+        if (column.kind === 'switch' && hasTechnique(useCase) && !cutColumns.some((c) => c.field === 'visibility'))
+          continue;
         const empty = emptyValue(column);
         if (empty !== null && canChange(useCase, column)) {
           changes.saveValue(useCase, column, empty);
@@ -81,12 +83,15 @@ export function useSheetClipboard(
     const textBlock = formatCopiedCells(cells);
     event.clipboardData.setData(CELLS, textBlock);
     event.clipboardData.setData('text/plain', textBlock);
-    const cut = event.type === 'cut';
-    if (cut) {
-      magma.batchEdit(() => emptyCells(useCases, copiedColumns));
-    }
+    const count = useCases.length * copiedColumns.length;
+    const cut =
+      event.type === 'cut' &&
+      magma.clipboardEdit(
+        count > 1 ? `Cut ${count} cells` : `Cut ${copiedColumns[0]!.title} of ${useCases[0]!.id}`,
+        () => emptyCells(useCases, copiedColumns),
+      );
     if (block) {
-      copiedNote.value = `${useCases.length * copiedColumns.length} cells ${cut ? 'cut' : 'copied'}`;
+      copiedNote.value = `${count} cells ${cut ? 'cut' : 'copied'}`;
       setTimeout(() => (copiedNote.value = null), 2000);
     }
   };
@@ -97,7 +102,7 @@ export function useSheetClipboard(
     if ('problem' in read) {
       Swal.fire({ icon: 'error', titleText: 'Nothing pasted', text: `${read.problem}.` });
     } else {
-      changes.changeValue(useCase, column, read.value);
+      magma.clipboardEdit(`Paste ${column.title}`, () => changes.fillSelection(useCase, column, read.value));
     }
   };
 
@@ -114,69 +119,95 @@ export function useSheetClipboard(
     const tab = grid.sheet.value;
     const rowsText = `${body.length} row${body.length > 1 ? 's' : ''}`;
 
-    magma.recordStep(`Paste ${rowsText} into ${tab}`);
     const rows = grid.rows.value;
     const startRow = rows.findIndex((useCase) => useCase.uid === start.uid);
     const uids = rows.slice(startRow, startRow + body.length).map((useCase) => useCase.uid);
-    const added = body.length - uids.length;
-    for (let count = 0; count < added; count++) {
-      magma.addNewUseCase(levelOf(tab), tactics.domain);
-      uids.push(magma.useCases.at(-1)!.uid);
-    }
-
+    const existing = uids.length;
+    const counts = grid.childCounts.value;
     const problems: string[] = [];
     let beyondLastColumn = 0;
-    const renames: { uid: string; id: string; was: string }[] = [];
-    body.forEach((row, rowIndex) => {
-      const useCase = magma.getUseCaseByUid(uids[rowIndex]!)!;
-      row.forEach((text, columnIndex) => {
-        const column = pastedColumns[columnIndex];
-        if (!column) {
-          beyondLastColumn += text.trim() === '' ? 0 : 1;
-        } else if (!canChange(useCase, column)) {
-          // calculated or locked: skipped
-        } else if (column.kind === 'id') {
-          if (text.trim() !== useCase.id) {
-            renames.push({ uid: useCase.uid, id: text.trim(), was: useCase.id });
-          }
-        } else {
-          const read = readPastedValue(column, text, techniqueIds.value, internal);
-          if ('problem' in read) {
-            problems.push(`${read.problem} (${useCase.id}, ${column.title})`);
-          } else {
-            changes.saveValue(useCase, column, read.value);
-          }
-        }
-      });
-    });
-
-    // The IDs are renamed together, so they may also swap; an ID that cannot be used is left out.
-    const renamedUids = renames.map((rename) => rename.uid);
-    const usable = renames.filter((rename, index) => {
-      const problem =
-        renames.findIndex((other) => other.id === rename.id) < index
-          ? `"${rename.id}" is pasted twice`
-          : magma.renameProblem(rename.uid, rename.id, renamedUids);
-      if (problem) {
-        problems.push(`${problem.replace(/\.? Choose another ID\.$|\.$/, '')} (${rename.was}, ID)`);
+    const changed = magma.clipboardEdit(`Paste ${rowsText} into ${tab}`, () => {
+      while (uids.length < body.length) {
+        magma.addNewUseCase(levelOf(tab), tactics.domain);
+        uids.push(magma.useCases.at(-1)!.uid);
       }
-      return !problem;
+
+      const populated = new Set<string>();
+      const renames: { uid: string; id: string }[] = [];
+      body.forEach((row, rowIndex) => {
+        const useCase = magma.getUseCaseByUid(uids[rowIndex]!)!;
+        // Apply a row together. Technique and Override jointly determine whether Visibility is locked.
+        const updates = {};
+        row.forEach((text, columnIndex) => {
+          const column = pastedColumns[columnIndex];
+          if (!column) {
+            beyondLastColumn += text.trim() === '' ? 0 : 1;
+          } else if (!canChange({ ...useCase, ...updates }, column)) {
+            // calculated or locked: skipped
+          } else if (column.kind === 'id') {
+            if (text.trim() === useCase.id) populated.add(useCase.uid);
+            else renames.push({ uid: useCase.uid, id: text.trim() });
+          } else {
+            const read = readPastedValue(column, text, techniqueIds.value, internal);
+            if ('problem' in read) {
+              problems.push(`${read.problem} (${useCase.id}, ${column.title})`);
+            } else {
+              if (text !== '') populated.add(useCase.uid);
+              if (
+                cellText(useCase, column, counts) !== text ||
+                (column.kind === 'percentage' && text === '' && useCase[column.field] === null)
+              ) {
+                Object.assign(updates, { [column.field]: read.value });
+              }
+            }
+          }
+        });
+        if (Object.keys(updates).length) magma.updateUseCase(useCase.uid, updates);
+      });
+
+      // The IDs are renamed together, so they may also swap; an ID that cannot be used is left out.
+      const renamedUids = renames.map((rename) => rename.uid);
+      const usable = renames.filter((rename, index) => {
+        const problem =
+          renames.findIndex((other) => other.id === rename.id) < index
+            ? `"${rename.id}" is pasted twice`
+            : magma.renameProblem(rename.uid, rename.id, renamedUids);
+        if (problem) {
+          problems.push(
+            `${problem.replace(/\.? Choose another ID\.$|\.$/, '')} (${magma.getUseCaseByUid(rename.uid)!.id}, ID)`,
+          );
+        }
+        return !problem;
+      });
+      const renameProblem = usable.length > 0 ? magma.renameUseCases(usable) : null;
+      if (renameProblem) {
+        problems.push(`${renameProblem.replace(/\.$/, '')} (IDs not changed)`);
+      } else {
+        for (const rename of usable) populated.add(rename.uid);
+      }
+      // A row containing only rejected data must not create an empty rule.
+      const empty = new Set(uids.slice(existing).filter((uid) => !populated.has(uid)));
+      if (empty.size) {
+        magma.useCases = magma.useCases.filter((row) => !empty.has(row.uid));
+        uids.splice(existing, uids.length - existing, ...uids.slice(existing).filter((uid) => !empty.has(uid)));
+      }
     });
-    const renameProblem = usable.length > 0 ? magma.renameUseCases(usable) : null;
-    if (renameProblem) {
-      problems.push(`${renameProblem.replace(/\.$/, '')} (IDs not changed)`);
-    }
+    const added = uids.length - existing;
     if (beyondLastColumn > 0) {
       problems.push(`${beyondLastColumn} beyond the last column`);
     }
 
+    const more = problems.length > 3 ? `; and ${problems.length - 3} more` : '';
+    const leftOut = `${problems.length} value${problems.length > 1 ? 's' : ''} left out: ${problems.slice(0, 3).join('; ')}${more}.`;
+    if (!changed) {
+      if (problems.length) Swal.fire({ icon: 'error', titleText: 'Nothing pasted', text: leftOut });
+      return;
+    }
     selection.select(
       { uid: uids[0]!, field: startColumn.field },
       { uid: uids.at(-1)!, field: pastedColumns.at(-1)!.field },
     );
     const title = `Pasted ${rowsText} into ${tab}${added > 0 ? `, ${added} of them new` : ''}.`;
-    const more = problems.length > 3 ? `; and ${problems.length - 3} more` : '';
-    const leftOut = `${problems.length} value${problems.length > 1 ? 's' : ''} left out: ${problems.slice(0, 3).join('; ')}${more}.`;
     notifySheetChange(title, problems.length > 0 ? leftOut : undefined);
   };
 
@@ -200,7 +231,7 @@ export function useSheetClipboard(
     if (oneValue && field instanceof HTMLTextAreaElement) {
       // Preserve the caret and selected text. Only decode spreadsheet quoting and row separators here.
       const value = cells[0]![0]!;
-      if (value === text || (!table && !/[\r\n\t]/.test(text))) return;
+      if (format === 'text/plain' && (value === text || (!table && !/[\r\n\t]/.test(text)))) return;
       event.preventDefault();
       field.setRangeText(value, field.selectionStart!, field.selectionEnd!, 'end');
       field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -211,7 +242,7 @@ export function useSheetClipboard(
       pasteOne(useCase, column, cells[0]![0]!);
     } else {
       if (column.kind === 'id') clearIdDraft();
-      magma.batchEdit(() => pasteBlock(useCase, column, cells, format === CELLS));
+      pasteBlock(useCase, column, cells, format === CELLS);
     }
   };
 

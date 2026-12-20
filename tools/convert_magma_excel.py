@@ -39,6 +39,7 @@ def clean_text(value):
 def split_ids(value):
     return [id.strip() for id in clean_text(value).split(',') if id.strip()]
 
+
 def percentage(row, column, problems):
     """Collect all bad fractions on this sheet, even when columns have been reordered."""
     try:
@@ -164,7 +165,7 @@ def process_data_L3(df, domain):
         id_base = clean_text(row['Rule Identifier'])
         description = text_cell(row['Use Case Description'])
         parents = split_ids(row['L2 Use Case Identifier'])
-        techniques = split_ids(row['ATT&CK techniques'])
+        techniques = [value.upper() for value in split_ids(row['ATT&CK techniques'])]
         data_source = clean_text(row.get('Log source type'))
 
         if not id_base and (empty_row(row, 'L3 UC') or unused_prompt(row)):

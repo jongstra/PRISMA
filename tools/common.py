@@ -1,5 +1,9 @@
 """Shared input checks and MaGMa output for both spreadsheet converters."""
+import json
 import re
+from functools import cache
+from graphlib import CycleError, TopologicalSorter
+from pathlib import Path
 from string import ascii_uppercase
 
 import pandas as pd
@@ -17,7 +21,10 @@ def read_excel_sheets(file_path, columns_by_sheet):
     with pd.ExcelFile(file_path, engine='openpyxl') as workbook:
         for key, columns in columns_by_sheet.items():
             name = workbook.sheet_names[key] if isinstance(key, int) else key
-            rows = workbook.book[name].iter_rows()
+            sheet = workbook.book[name]
+            # Some producers understate the used range. Scan all cells, just as pandas does.
+            sheet.reset_dimensions()
+            rows = sheet.iter_rows()
             # The L1 sheet has a title above its column headings.
             header = next((row for row in rows if any(cell.value in columns for cell in row)), None)
             if header is None:
@@ -70,18 +77,40 @@ MagmaDumper.add_implicit_resolver(
 )
 
 
+@cache
+def technique_ids(domain):
+    """Use the same domain and sub-techniques as the browser's import check."""
+    path = Path(__file__).resolve().parents[1] / 'frontend' / 'public' / 'tactics_and_techniques_by_domain.json'
+    catalog = json.loads(path.read_text(encoding='utf-8'))
+    ids = set()
+    for tactic in catalog[domain.removesuffix('-attack')]['tactics']:
+        for technique in tactic['techniques']:
+            ids.add(technique['external_id'])
+            ids.update(sub['external_id'] for sub in technique.get('sub_techniques', []))
+    return ids
+
+
 def save_to_yaml(yaml_entries, output_file):
     """Check final IDs after splitting by technique, before touching any existing output."""
     if not yaml_entries:
         raise ValueError('Nothing was converted: no use cases to save.')
-    seen = set()
+    parents = {}
     for entry in yaml_entries:
         domain, identifier = entry['domain'], entry['id']
         if identifier in ('IN', 'THR', 'none') or re.search(r'[\s,]', identifier):
             raise ValueError(f'Invalid or reserved use case ID "{identifier}" in {domain}.')
-        if (domain, identifier) in seen:
+        if (domain, identifier) in parents:
             raise ValueError(f'Duplicate use case ID "{identifier}" in {domain} after splitting rules by technique.')
-        seen.add((domain, identifier))
+        parents[domain, identifier] = [(domain, parent) for parent in entry.get('parentIds', [])]
+        technique = entry.get('attackTechniqueId')
+        if technique and technique != 'none' and technique not in technique_ids(domain):
+            raise ValueError(f'Unknown technique "{technique}" for rule "{identifier}" in {domain}.')
+
+    try:
+        TopologicalSorter(parents).prepare()
+    except CycleError as error:
+        cycle = ' → '.join(identifier for _, identifier in error.args[1])
+        raise ValueError(f'Parent cycle: {cycle}.') from None
 
     text = yaml.dump(yaml_entries, Dumper=MagmaDumper, default_flow_style=False)
     with open(output_file, 'w', encoding='utf-8') as yaml_file:

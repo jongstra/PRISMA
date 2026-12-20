@@ -2,7 +2,7 @@
 // The tab bar of the MaGMa page, with the buttons to undo and redo changes to the use cases, and to load and save them as
 // a MaGMa YAML file.
 import Swal from 'sweetalert2';
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { magmaStore } from '@/stores/magma';
 import type { MagmaTab } from '@/stores/magmaTabs';
 import { tacticsStore } from '@/stores/tactics';
@@ -22,11 +22,9 @@ const tabs: MagmaTab[] = ['L1', 'L2', 'L3', 'Heatmap', 'Insights', 'Summary'];
 
 // Undo and redo (see recordStep in the store) show the sheet and domain of the change, so it can be seen.
 const keys = shortcuts(isMac());
-// An undo also closes the message about the last change (with its own Undo button): it no longer fits.
-const undo = () => {
-  closeUndoableNotice();
-  magma.undo();
-};
+// The Undo action in a notice belongs only to that particular step.
+watch(() => magma.history.undo.at(-1), closeUndoableNotice, { flush: 'sync' });
+const undo = () => magma.undo();
 const redo = () => magma.redo();
 
 // Ctrl+Z and Ctrl+Shift+Z (⌘Z and ⇧⌘Z on a Mac) anywhere on the MaGMa page, except in a field with its own undo and

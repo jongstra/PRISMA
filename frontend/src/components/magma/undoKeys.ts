@@ -31,7 +31,7 @@ export function hasIdDraft(element: Element | null): boolean {
 }
 
 /**
- * Whether Ctrl+Z belongs to the field itself (the browser undoes the typing): a field outside the sheets, the search field
+ * Whether Ctrl+Z belongs to the field itself (including a pending ID rename): a field outside the sheets, the search field
  * of a parent or technique, and an ID field while an ID is typed in it (the ID is only renamed when the field is left, so
  * its typing is not a step; once it is renamed, Ctrl+Z undoes the rename). An ID field has its saved ID in data-saved.
  */

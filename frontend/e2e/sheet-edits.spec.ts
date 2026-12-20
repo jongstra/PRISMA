@@ -342,3 +342,91 @@ test('cutting and restoring an imported parent cell preserves every link and sco
   await load(after);
   expect(parse(await saveMagmaFile(page))).toEqual(parse(before));
 });
+
+test('a rejected range at the end of the sheet preserves Redo and creates no rows or Undo action', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page);
+  await column(page, 'name').first().fill('Previous edit');
+  await button(page, 'Undo').click();
+  await column(page, 'implementation').last().click();
+  await page.evaluate(() => navigator.clipboard.writeText('bad\n-99%\n'));
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(page.getByRole('dialog')).toContainText('Nothing pasted');
+  await button(page, 'OK').click();
+  await expect(page.locator('.undoable-notice')).toHaveCount(0);
+  await expect(column(page, 'id')).toHaveCount(rules.length);
+  await expect(button(page, 'Undo')).toBeDisabled();
+  await button(page, 'Redo').click();
+  await expect(column(page, 'name').first()).toHaveValue('Previous edit');
+});
+
+test('a later edit dismisses a deletion notice and identical pastes have no Undo action', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page);
+  await page.locator('.remove-button').first().click();
+  await expect(page.locator('.undoable-notice')).toBeVisible();
+  await column(page, 'name').first().fill('Changed');
+  await expect(page.locator('.undoable-notice')).toBeHidden({ timeout: 1500 });
+  await column(page, 'name').nth(1).click();
+  await page.evaluate(() => navigator.clipboard.writeText('Rule 2\nRule 3\n'));
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(page.locator('.undoable-notice')).toHaveCount(0);
+  await expect(column(page, 'name').first()).toHaveValue('Changed');
+});
+
+test('a standalone TSV cell without a plain-text fallback pastes into a description', async ({ page }) => {
+  await openSheet(page);
+  const note = column(page, 'description').first();
+  await note.selectText();
+  await note.evaluate((field) => {
+    const data = new DataTransfer();
+    data.setData('text/tab-separated-values', 'One cell');
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(note).toHaveValue('One cell');
+});
+
+test('a pasted ID can be undone and redone before leaving the field', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page);
+  const id = column(page, 'id').first();
+  await id.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.evaluate(() => navigator.clipboard.writeText('NewID\r\n'));
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(id).toHaveValue('NewID');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(id).toHaveValue('A');
+  expect(await beforeUnloadWarns(page)).toBe(false);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(id).toHaveValue('NewID');
+  await page.keyboard.press('Enter');
+  await button(page, 'Undo').click();
+  await expect(id).toHaveValue('A');
+});
+
+test('pasting technique and override together preserves manual visibility', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page, stringify(rules.map((r) => ({ ...r, visibility: 73, implementation: 100 }))));
+  const picker = page.locator('td[data-cell$=":attackTechniqueId"] .current');
+  await picker.first().focus();
+  await page.evaluate(() =>
+    navigator.clipboard.writeText('T1059\tyes\nT1059\tyes\t125%\nT1059\tyes\t45%\nT1059\tno\t89%'),
+  );
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(page.locator('.swal2-toast')).toContainText('125%');
+  const saved = await saveMagmaFile(page);
+  await openSheet(page, saved);
+  await picker.first().focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('ControlOrMeta+x');
+  await page.keyboard.press('ControlOrMeta+v');
+  const result: { level: number; visibility: number; weight: number }[] = parse(await saveMagmaFile(page));
+  expect(result.filter((r) => r.level === 3).map((r) => [r.visibility, r.weight])).toEqual([
+    [73, 73],
+    [73, 73],
+    [45, 45],
+    [0, 0],
+    [73, 73],
+  ]);
+});

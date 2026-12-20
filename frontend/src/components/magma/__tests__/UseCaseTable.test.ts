@@ -8,7 +8,7 @@ import type { UseCase } from '@/domain/magma/useCase';
 import Swal from 'sweetalert2';
 import UseCaseTable from '../UseCaseTable.vue';
 
-vi.mock('sweetalert2', () => ({ default: { fire: vi.fn(() => Promise.resolve({})) } }));
+vi.mock('sweetalert2', () => ({ default: { fire: vi.fn(() => Promise.resolve({})), getPopup: () => null } }));
 
 const catalog = JSON.parse(fs.readFileSync('public/tactics_and_techniques_by_domain.json', 'utf8'));
 const domain = 'enterprise-attack';

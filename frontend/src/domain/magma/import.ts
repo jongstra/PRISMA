@@ -19,9 +19,8 @@ export function prepareImport(
 ) {
   const rows = records.map((record) => ({ ...record }) as UseCase);
   rows.forEach(readAsMeant);
-  const cycles = findParentCycles(rows.filter((row) => !row.permanent));
   const failed: string[] = [];
-  const added: UseCase[] = [];
+  const accepted: UseCase[] = [];
   const ids = new Set(permanent.map((row) => `${row.domain}|${row.id}`));
   const idTaken = (id: string, domain: string) => ids.has(`${domain}|${id}`);
 
@@ -33,10 +32,7 @@ export function prepareImport(
       }
       continue;
     }
-    const cycle = cycles.get(row);
-    const problem = cycle
-      ? `Use case "${id}" in domain "${domain}" is its own (indirect) parent: ${cycle.join(' → ')}.`
-      : useCaseProblem(row, { idTaken, techniqueExists });
+    const problem = useCaseProblem(row, { idTaken, techniqueExists });
     if (problem) {
       failed.push(problem);
       continue;
@@ -44,8 +40,14 @@ export function prepareImport(
     fillInDefaults(row);
     row.uid = uuidv4();
     ids.add(`${domain}|${id}`);
-    added.push(row);
+    accepted.push(row);
   }
+  // An invalid or duplicate row cannot supply a parent edge for an otherwise valid use case.
+  const cycles = findParentCycles(accepted);
+  for (const [row, cycle] of cycles) {
+    failed.push(`Use case "${row.id}" in domain "${row.domain}" is its own (indirect) parent: ${cycle.join(' → ')}.`);
+  }
+  const added = accepted.filter((row) => !cycles.has(row));
   const warnings = importWarnings(added, [...permanent, ...added]);
   return { added, result: { imported: added.length, failed, warnings } };
 }

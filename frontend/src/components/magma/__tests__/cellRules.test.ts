@@ -41,6 +41,7 @@ describe('canChange', () => {
 describe('cellText', () => {
   it('gives what a cell shows, the ID of a parent or technique, and yes or no for a switch', () => {
     expect(cellText(rule, column('L3', 'implementation'), counts)).toBe('70');
+    expect(cellText({ ...rule, implementation: 1.23e-7 }, column('L3', 'implementation'), counts)).toBe('0.000000123');
     expect(cellText(rule, column('L3', 'effectiveness'), counts)).toBe('');
     expect(cellText(rule, column('L3', 'weight'), counts)).toBe('0.00');
     expect(cellText(rule, column('L3', 'parentIds'), counts)).toBe('UC-1');

@@ -4,6 +4,7 @@
 // letteredIds.ts). The other selected IDs show what they will become. Esc puts the old IDs back.
 
 import Swal from 'sweetalert2';
+import { closeUndoableNotice } from '@/components/common/notify';
 import { computed, shallowRef, watch, type Ref } from 'vue';
 import { letteredIds } from '@/domain/magma/letteredIds';
 import { magmaStore } from '@/stores/magma';
@@ -24,8 +25,10 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
   // with the typed value so clicking Save commits the same IDs as Enter.
   const idDraft = shallowRef<{ uid: string; text: string; preview: Map<string, string> } | null>(null);
   const idPreview = computed(() => idDraft.value?.preview ?? new Map<string, string>());
+  let undone: typeof idDraft.value = null;
   const clearIdDraft = () => {
     idDraft.value = null;
+    undone = null;
   };
 
   /** The lettered IDs a base typed in a selected ID gives the selected rows, by uid; empty when it gives none. */
@@ -71,21 +74,27 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
   /** A typed ID is only renamed when the field is left (see renameUseCase). */
   const onIdInput = (useCase: UseCase, column: UseCaseColumn, event: Event) => {
     const text = typedText(column, event);
-    if ((event as InputEvent).inputType === 'historyUndo' && text === useCase.id) {
-      clearIdDraft();
-      return;
-    }
+    closeUndoableNotice();
+    undone = null;
     idDraft.value = { uid: useCase.uid, text, preview: letteredPreview(useCase.uid, text.trim()) };
   };
 
   /** Enter ends editing, as in a text of one line; Esc puts the old ID back (and the old IDs of a selection). */
   const onIdKeydown = (useCase: UseCase, column: UseCaseColumn, event: KeyboardEvent) => {
     onTextKeydown(column, event);
-    // Replacing an ID with the same base changes the preview but gives the browser no text change to undo.
-    if (undoKey(event) === 'undo' && idPreview.value.size && idDraft.value?.text === useCase.id) {
+    // An uncommitted rename is one edit, even for a paste that bypasses the browser's typing history.
+    const action = undoKey(event);
+    if (action === 'undo' && idDraft.value?.uid === useCase.uid) {
       event.preventDefault();
       event.stopPropagation();
-      clearIdDraft();
+      undone = idDraft.value;
+      idDraft.value = null;
+    } else if (action === 'redo' && undone?.uid === useCase.uid) {
+      event.preventDefault();
+      event.stopPropagation();
+      const { uid, text } = undone;
+      idDraft.value = { uid, text, preview: letteredPreview(uid, text.trim()) };
+      undone = null;
     } else if (event.key === 'Escape') {
       (event.target as HTMLTextAreaElement).value = useCase.id;
       clearIdDraft();
@@ -100,6 +109,7 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
   const renameUseCase = (useCase: UseCase, event: Event) => {
     // Programmatic clipboard insertions and a typed base equal to the old ID can blur without a change event.
     // The first event consumes the draft so a subsequent blur cannot rename the same selection twice.
+    undone = null;
     if (idDraft.value?.uid !== useCase.uid) return;
     const field = event.target as HTMLTextAreaElement;
     const lettered = [...idPreview.value].map(([uid, id]) => ({ uid, id }));
