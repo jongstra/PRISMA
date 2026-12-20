@@ -62,10 +62,20 @@ def test_native_excel_errors_in_a_rule_list_preserve_the_previous_output(tmp_pat
     assert output.read_text() == 'existing data'
 
 
-def test_an_empty_implementation_stays_empty():
-    rules = pd.DataFrame([{'displayName': 'Rule A', 'Implementation': None, 'techniques': None}])
-    usecases = manual_excel.process_data(rules, 'enterprise-attack')
-    assert 'implementation' not in usecases[0]  # PRISMA counts it as 0%, and shows it empty
+def test_trailing_empty_cells_in_a_sparse_sheet_stay_empty(tmp_path):
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet()
+    sheet.append(['displayName', 'Implementation', 'techniques'])
+    sheet.append(['A', 0.7, "['T1059']"])
+    sheet.append(['B', 0.5, None])
+    sheet.append(['C', None, None])
+    source, output = tmp_path / 'sparse.xlsx', tmp_path / 'rules.yaml'
+    book.save(source)
+    manual_excel.convert(source, output)
+    a, b, c = yaml.safe_load(output.read_text())
+    assert a['attackTechniqueId'] == 'T1059'
+    assert b['implementation'] == 50 and b['attackTechniqueId'] == ''
+    assert 'implementation' not in c  # PRISMA counts it as 0%, and shows it empty
 
 
 def test_a_date_as_implementation_and_too_many_techniques_are_listed_too():

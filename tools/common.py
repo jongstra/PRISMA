@@ -22,12 +22,12 @@ def read_excel_sheets(file_path, columns_by_sheet):
             header = next((row for row in rows if any(cell.value in columns for cell in row)), None)
             if header is None:
                 raise ValueError(f"No matching column headings found in sheet '{name}'.")
-            inputs = [i for i, cell in enumerate(header) if ' '.join(str(cell.value).split()) in columns]
+            inputs = {i for i, cell in enumerate(header) if ' '.join(str(cell.value).split()) in columns}
             problems = []
             for row in rows:
-                for i in inputs:
-                    cell = row[i]
-                    if cell.data_type == 'e' or cell.value in EXCEL_ERRORS:
+                # A sparse sheet can omit trailing blank cells.
+                for i, cell in enumerate(row):
+                    if i in inputs and (cell.data_type == 'e' or cell.value in EXCEL_ERRORS):
                         problems.append(f'{cell.coordinate} contains the Excel error {cell.value}')
             if problems:
                 raise ValueError(f"Nothing was converted. Check sheet '{name}'.\n" + '\n'.join(problems))
