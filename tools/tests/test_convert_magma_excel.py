@@ -44,7 +44,7 @@ def test_native_excel_errors_stop_conversion_before_values_are_lost(tmp_path):
 def test_text_ids_and_parent_references_survive_excel_and_yaml(tmp_path):
     book = load_workbook(TEMPLATE)
     sheet = book['L3 UC']
-    identifiers = ['007', '7', '008', '1e10']
+    identifiers = ['007', '7', '008', '1e10', '1.e3', '-.5', '+.5', '0o777']
     for i, identifier in enumerate(identifiers, 3):
         sheet[f'F{i}'] = identifier
         sheet[f'G{i}'] = 'NA'
@@ -56,8 +56,10 @@ def test_text_ids_and_parent_references_survive_excel_and_yaml(tmp_path):
     rules = [row for row in yaml.safe_load(text) if row['level'] == 3]
     assert [row['id'] for row in rules] == identifiers
     assert all(row['parentIds'] == ['008'] and row['name'] == 'NA' for row in rules)
-    # YAML 1.2 reads 008 and 1e10 as numbers unless quoted.
-    assert "id: '008'" in text and "id: '1e10'" in text
+    # The browser's YAML 1.2 parser recognizes more numeric forms than PyYAML.
+    for identifier in identifiers:
+        assert f"id: '{identifier}'" in text
+    assert "- '008'" in text
 
 
 def test_a_split_rule_cannot_take_another_rules_id(tmp_path):

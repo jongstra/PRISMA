@@ -52,7 +52,7 @@ class MagmaDumper(yaml.SafeDumper):
 
 MagmaDumper.add_implicit_resolver(
     'tag:yaml.org,2002:float',
-    re.compile(r'^[-+]?(?:[0-9]+|0o[0-7]+|[0-9]*\.?[0-9]+[eE][-+]?[0-9]+)$'),
+    re.compile(r'^[-+]?(?:0o[0-7]+|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?)$'),
     list('0123456789+-.'),
 )
 
