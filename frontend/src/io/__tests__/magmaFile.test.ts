@@ -55,6 +55,20 @@ describe('magmaFile', () => {
     expect(reloaded.map((row) => [row.id, row.parentIds])).toEqual(rows.map((row) => [row.id, parentIds]));
   });
 
+  it('preserves long indented lines and whitespace-only descriptions in the same file', async () => {
+    const descriptions = [`  ${'unexpected network activity '.repeat(5)}ends here.\nReview the account.`, '   \n\t\n'];
+    const rows = descriptions.map((description, i) => ({
+      domain: 'enterprise-attack',
+      level: 3,
+      id: `R${i}`,
+      uid: String(i),
+      name: 'Rule',
+      description,
+    }));
+    const saved = new File([writeMagmaFile(rows)], 'rules.yaml');
+    expect(readMagmaFile(await readYamlFile(saved)).map((row) => row.description)).toEqual(descriptions);
+  });
+
   it('writes use cases as YAML, leaving out values that are not a number', () => {
     const text = writeMagmaFile([
       {

@@ -54,6 +54,7 @@ function takeTechniqueVisibility(useCase: UseCase) {
 export const magmaStore = defineStore('magma', {
   state: () => ({
     useCases: [] as UseCase[],
+    loadingMagma: false,
     activeTab: 'L1' as MagmaTab,
     heatmapVisibility: true,
     heatmapImplementation: true,
@@ -311,14 +312,14 @@ export const magmaStore = defineStore('magma', {
       );
       const domains = magmaFileDomains(added);
       const defaults = permanent.filter((row) => domains.includes(row.domain)).map((row) => ({ ...row }));
-      added.forEach(takeTechniqueVisibility);
-      const rows = [...defaults, ...added];
-      recalculateUseCases(rows);
-      return { domains, rows, result };
+      return { domains, rows: [...defaults, ...added], result };
     },
 
     loadUseCases({ domains, rows }: { domains: string[]; rows: UseCase[] }) {
       if (!domains.length) return;
+      // DeTT&CT can finish loading while the replacement dialog is open.
+      rows.forEach(takeTechniqueVisibility);
+      recalculateUseCases(rows);
       this.useCases = [...this.useCases.filter((row) => !domains.includes(row.domain)), ...rows];
       this.markAsSaved(domains);
       this.sheetSorts = {};

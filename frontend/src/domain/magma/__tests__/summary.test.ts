@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { average, businessRisks, cumulativeUseCases, distinctCount } from '../summary';
+import { average, businessRisks, cumulativeUseCases } from '../summary';
 
 const IN = { id: 'IN', uid: 'IN', permanent: true, weight: 41 };
 const THR = { id: 'THR', uid: 'THR', permanent: true, weight: 29 };
@@ -42,11 +42,5 @@ describe('average', () => {
 
   it('is null without values, instead of NaN', () => {
     expect(average([])).toBeNull();
-  });
-});
-
-describe('distinctCount', () => {
-  it('counts the different values, without none and empty ones', () => {
-    expect(distinctCount(['T1566', 'T1059', 'T1566', 'none', '', undefined, null])).toBe(2);
   });
 });

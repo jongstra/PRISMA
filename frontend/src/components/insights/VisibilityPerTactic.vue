@@ -2,30 +2,17 @@
 import BarChart from '@/components/common/BarChart.vue';
 import { barColor } from '@/components/common/barColor';
 import { computed } from 'vue';
-import { tacticsStore, type Tactic } from '@/stores/tactics';
+import { tacticsStore } from '@/stores/tactics';
 import { averageVisibilityPercentage, isDetectable } from '@/domain/attack/visibility';
 const store = tacticsStore();
 
-function getTactics(): Tactic[] {
-  const tactics = store.currentDomain?.tactics?.slice(); // A shallow copy
-
-  if (!tactics) {
-    return []; // Return an empty array if no tactics are found
-  }
-
-  return tactics;
-}
-
-// Visibility of a tactic: the average over its techniques that can be detected via data sources.
-function getVisibilityPercentage(tactic: Tactic) {
-  return Math.round(averageVisibilityPercentage(tactic.techniques) ?? 0);
-}
+const tactics = computed(() => store.currentDomain?.tactics ?? []);
 
 // Number of (unique) techniques in the domain that cannot be detected via data sources; these are left out of the averages.
 const notDetectableCount = computed(
   () =>
     new Set(
-      getTactics()
+      tactics.value
         .flatMap((tactic) => tactic.techniques)
         .filter((technique) => !isDetectable(technique))
         .map((technique) => technique.external_id),
@@ -34,8 +21,10 @@ const notDetectableCount = computed(
 
 // One bar per tactic, from red (0%) to green (100%).
 const rows = computed(() =>
-  getTactics().map((tactic) => {
-    const percentage = getVisibilityPercentage(tactic);
+  tactics.value.map((tactic) => {
+    const average = averageVisibilityPercentage(tactic.techniques);
+    if (average === null) return { name: tactic.name, segments: [], label: 'n/a' };
+    const percentage = Math.round(average);
     return { name: tactic.name, segments: [{ value: percentage, color: barColor(percentage) }], label: percentage };
   }),
 );

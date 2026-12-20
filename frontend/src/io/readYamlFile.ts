@@ -23,7 +23,13 @@ export function isYamlFile(file: File): boolean {
 
 // The YAML in a file. Throws an error with an explanation when it is not valid YAML.
 export async function readYamlFile(file: File): Promise<unknown> {
-  const text = await file.text();
+  const bytes = await file.arrayBuffer();
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error('Save the YAML file as UTF-8 before loading it.');
+  }
   try {
     return yaml.parse(text);
   } catch (error) {

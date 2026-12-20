@@ -117,6 +117,19 @@ describe('tactics store: loading a DeTT&CT file safely', () => {
     expect(store.dataLoaded).toBe(true);
   });
 
+  it('refuses a partial catalog before enabling file imports', async () => {
+    const partial = structuredClone(catalog);
+    delete partial.enterprise.data_components;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => partial })),
+    );
+    store.$reset();
+    await expect(store.fetchTactics()).rejects.toThrow('enterprise catalog is incomplete');
+    vi.unstubAllGlobals();
+    expect(store.dataLoaded).toBe(false);
+  });
+
   it('passes the error on when the ATT&CK data cannot be loaded (App.vue shows the message)', async () => {
     vi.stubGlobal(
       'fetch',

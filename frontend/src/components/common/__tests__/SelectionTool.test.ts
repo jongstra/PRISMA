@@ -81,6 +81,19 @@ describe('SelectionTool', () => {
     tool.unmount();
   });
 
+  it('turns off the filter when its last selection disappears, including from a tooltip', async () => {
+    const { tool, groups } = showGroupsTool();
+    groups[0]!.selected = groups[1]!.selected = true;
+    await nextTick();
+    await tool.get('input[type="checkbox"]').setValue(true);
+    await tool.get('.buttons-wrapper button').trigger('click');
+    expect(tacticsStore().currentDomain?.only_show_selected_groups).toBe(true);
+    groups[1]!.selected = false;
+    await nextTick();
+    expect(tacticsStore().currentDomain?.only_show_selected_groups).toBe(false);
+    tool.unmount();
+  });
+
   it('keeps the selection when the question is cancelled', async () => {
     const { tool, groups } = showGroupsTool();
     groups[0]!.selected = true;

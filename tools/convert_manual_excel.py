@@ -8,20 +8,40 @@ Add --domain mobile-attack or --domain ics-attack for another ATT&CK domain (the
 """
 import argparse
 import ast
+import csv
+from pathlib import Path
 import sys
 
 import pandas as pd
 
-from common import fraction_to_percentage, read_excel_sheets, save_to_yaml, split_rule, unique_techniques
+from common import (
+    fraction_to_percentage, input_columns, read_excel_sheets, save_to_yaml, split_rule, unique_techniques,
+)
 
 
 COLUMNS = ['displayName', 'Implementation', 'techniques']
 
 
 def load_data(file_path):
-    if str(file_path).lower().endswith('.csv'):
-        return pd.read_csv(file_path, sep=';', dtype=object, keep_default_na=False, na_values=[''])
-    return read_excel_sheets(file_path, {0: COLUMNS})[0]
+    if not str(file_path).lower().endswith('.csv'):
+        return read_excel_sheets(file_path, {0: COLUMNS})[0]
+
+    # Validate the raw fields before a surplus delimiter can turn the name into a DataFrame index.
+    with Path(file_path).open(encoding='utf-8-sig', newline='') as source:
+        reader = csv.reader(source, delimiter=';', strict=True)
+        try:
+            headers = next((row for row in reader if row), [])
+            input_columns(headers, COLUMNS, 'the CSV file')
+            rows = []
+            for row in reader:
+                if not row:
+                    continue
+                if len(row) > len(headers):
+                    raise ValueError(f'CSV row {reader.line_num} has more fields than the header.')
+                rows.append([value or None for value in row] + [None] * (len(headers) - len(row)))
+        except csv.Error as error:
+            raise ValueError(f'Invalid CSV at row {reader.line_num}: {error}.') from None
+    return pd.DataFrame(rows, columns=headers, dtype=object)
 
 
 def read_techniques(value):
@@ -119,7 +139,7 @@ def convert(input_file, output_file, domain='enterprise-attack'):
     yaml_entries = process_data(df, domain)
     
     # Save the YAML entries to a file.
-    save_to_yaml(yaml_entries, output_file)
+    save_to_yaml(yaml_entries, output_file, input_file=input_file)
     
     print(f"Data successfully converted and saved to {output_file}")
 

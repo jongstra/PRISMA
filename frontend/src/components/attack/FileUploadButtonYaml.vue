@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { magmaStore } from '@/stores/magma';
 import { tacticsStore } from '@/stores/tactics';
 import Swal from 'sweetalert2';
 import { isYamlFile, readYamlFile } from '@/io/readYamlFile';
@@ -7,7 +8,7 @@ import { notifySuccess } from '@/components/common/notify';
 import { domainNames } from '@/domain/domains';
 
 const input = ref<HTMLInputElement>();
-const isLoading = ref(false);
+const magma = magmaStore();
 const store = tacticsStore();
 
 // Load a DeTT&CT data source administration file. A short message confirms it; when the file has a problem, a dialog
@@ -18,7 +19,7 @@ const uploadFile = async () => {
   if (input.value) {
     input.value.value = ''; // Reset the input, so selecting the same file again is registered as a change.
   }
-  if (!file) {
+  if (!file || store.loadingDettect) {
     return;
   }
 
@@ -31,9 +32,11 @@ const uploadFile = async () => {
     return;
   }
 
-  isLoading.value = true;
+  store.loadingDettect = true;
   try {
     const { unknownDataSources, dataSources } = store.processDettectYaml(await readYamlFile(file), file.name);
+    // The user may already be back in MaGMa when the file finishes reading.
+    magma.refreshTechniqueVisibilities();
     if (unknownDataSources.length === 0) {
       const count = dataSources === 1 ? '1 data source' : `${dataSources} data sources`;
       notifySuccess(`DeTT&CT file loaded: ${count} for ${domainNames([store.domain])}`);
@@ -51,7 +54,7 @@ const uploadFile = async () => {
       text: `${(error as Error).message} Nothing was changed.`,
     });
   } finally {
-    isLoading.value = false;
+    store.loadingDettect = false;
   }
 };
 
@@ -67,8 +70,14 @@ const onFileChange = () => {
   <div>
     <input ref="input" id="fileInput" type="file" @change="onFileChange" style="display: none" />
     <!-- A real button, so Tab and Enter reach it; it opens the hidden file field. -->
-    <button type="button" class="file-button" :class="{ loading: isLoading }" @click="input?.click()">
-      {{ isLoading ? 'Loading file...' : 'Load DeTT&CT YAML' }}
+    <button
+      type="button"
+      class="file-button"
+      :disabled="store.loadingDettect"
+      :class="{ loading: store.loadingDettect }"
+      @click="input?.click()"
+    >
+      {{ store.loadingDettect ? 'Loading file...' : 'Load DeTT&CT YAML' }}
     </button>
   </div>
 </template>

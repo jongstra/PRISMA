@@ -59,7 +59,7 @@ const importYaml = async (event: Event) => {
   const fileInput = event.target as HTMLInputElement;
   const file = fileInput.files?.[0];
   fileInput.value = ''; // Reset the input, so selecting the same file again is registered as a change.
-  if (!file) {
+  if (!file || magma.loadingMagma) {
     return;
   }
 
@@ -80,12 +80,15 @@ const importYaml = async (event: Event) => {
       text: `${(error as Error).message} Nothing was changed.`,
     });
 
+  magma.loadingMagma = true;
   let prepared: ReturnType<typeof magma.prepareLoad>;
   try {
     prepared = magma.prepareLoad(readMagmaFile(await readYamlFile(file)));
   } catch (error) {
     notLoaded(error);
     return;
+  } finally {
+    magma.loadingMagma = false;
   }
   const { domains, result } = prepared;
 
@@ -175,12 +178,17 @@ const importYaml = async (event: Event) => {
     <input
       ref="fileInput"
       id="importYamlFile"
-      :disabled="!tactics.dataLoaded"
+      :disabled="!tactics.dataLoaded || magma.loadingMagma"
       type="file"
       @change="importYaml"
       style="display: none"
     />
-    <button type="button" class="load-button" :disabled="!tactics.dataLoaded" @click="fileInput?.click()">
+    <button
+      type="button"
+      class="load-button"
+      :disabled="!tactics.dataLoaded || magma.loadingMagma"
+      @click="fileInput?.click()"
+    >
       Load MaGMa YAML
     </button>
     <button type="button" class="save-button" @click="exportYaml">Save MaGMa YAML</button>

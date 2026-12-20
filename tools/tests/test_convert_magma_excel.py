@@ -122,6 +122,22 @@ def test_native_excel_errors_stop_conversion_before_values_are_lost(tmp_path):
     assert output.read_text() == 'existing data'
 
 
+@pytest.mark.parametrize('cells, message', [
+    ({'T1': 'Implementation %'}, 'Duplicate.*Implementation %'),
+    ({'F3': 'A', 'F4': '\ufeffA'}, 'use case ID'),
+])
+def test_ambiguous_sheet_inputs_preserve_output(tmp_path, cells, message):
+    book = load_workbook(TEMPLATE, data_only=True)
+    for address, value in cells.items():
+        book['L3 UC'][address] = value
+    source, output = tmp_path / 'ambiguous.xlsx', tmp_path / 'previous.yaml'
+    book.save(source)
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match=message):
+        magma_excel.convert(source, output)
+    assert output.read_text() == 'existing data'
+
+
 def test_text_ids_and_parent_references_survive_excel_and_yaml(tmp_path):
     book = load_workbook(TEMPLATE, data_only=True)
     sheet = book['L3 UC']

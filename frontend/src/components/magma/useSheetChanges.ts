@@ -5,7 +5,7 @@
 import { notifyUndoable } from '@/components/common/notify';
 import { magmaStore } from '@/stores/magma';
 import type { UseCase } from '@/domain/magma/useCase';
-import { canChange, type CellValue } from './cellRules';
+import { canChange, cellText, type CellValue } from './cellRules';
 import { typedPercentage } from './percentageInput';
 import { undoShortcut } from './undoKeys';
 import type { SheetGrid } from './sheetGrid';
@@ -77,7 +77,10 @@ export function useSheetChanges(grid: SheetGrid, selection: SheetSelection) {
     const targets = changeTargets(useCase, column).flatMap(({ useCase: row, column: other }) => {
       const next = typeof value === 'string' && isSingleLine(other) ? oneLine(value) : value;
       // Preserve unfinished decimal edits such as "1." while the user is still typing.
-      const changed = typing && other.kind === 'percentage' ? row[other.field] !== next : differs(row, other, next);
+      const changed =
+        typing && other.kind === 'percentage'
+          ? cellText(row, other, grid.childCounts.value) !== next
+          : differs(row, other, next);
       return changed ? [{ row, other, next }] : [];
     });
     if (!targets.length) return;
@@ -92,10 +95,12 @@ export function useSheetChanges(grid: SheetGrid, selection: SheetSelection) {
     changeValue(useCase, column, typedText(column, event), true);
   };
 
-  /**
-   * A typed percentage: kept to digits with one decimal point and at most 100 (see percentageInput.ts), then saved. When
-   * the text changes, the cursor stays where it was.
-   */
+  const beforePercentageInput = (event: InputEvent) => {
+    // A discarded keystroke must not replace selected text with an empty score.
+    if (event.inputType === 'insertText' && event.data && !/[\d.,]/.test(event.data)) event.preventDefault();
+  };
+
+  // Keep the cursor in place when filtering or clamping the typed percentage.
   const onPercentageInput = (useCase: UseCase, column: UseCaseColumn, event: Event) => {
     const input = event.target as HTMLInputElement;
     const percentage = typedPercentage(input.value);
@@ -103,9 +108,10 @@ export function useSheetChanges(grid: SheetGrid, selection: SheetSelection) {
       const cursor = (input.selectionStart ?? input.value.length) - (input.value.length - percentage.length);
       input.value = percentage;
       input.setSelectionRange(Math.max(cursor, 0), Math.max(cursor, 0));
+      if (percentage === cellText(useCase, column, grid.childCounts.value)) return;
     }
     changeValue(useCase, column, percentage, true);
   };
 
-  return { changeValue, saveValue, differs, onTextInput, onPercentageInput };
+  return { changeValue, saveValue, differs, onTextInput, beforePercentageInput, onPercentageInput };
 }

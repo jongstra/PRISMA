@@ -40,9 +40,9 @@ test('the DeTT&CT page shows the matrix and colours it after loading a DeTT&CT f
   await expect(coloured.first()).toBeVisible();
 });
 
-for (const { domain, name, file, tactics } of [
-  { domain: 'Mobile', name: 'Mobile', file: 'mobile.yaml', tactics: 12 },
-  { domain: 'ICS', name: 'ICS', file: 'ics.yaml', tactics: 12 },
+for (const { domain, name, file, tactics, undetectable } of [
+  { domain: 'Mobile', name: 'Mobile', file: 'mobile.yaml', tactics: 12, undetectable: 'Exfiltration' },
+  { domain: 'ICS', name: 'ICS', file: 'ics.yaml', tactics: 12, undetectable: 'Impact' },
 ]) {
   test(`the ${domain} domain shows its matrix and loads its DeTT&CT file`, async ({ page }) => {
     await openApp(page);
@@ -52,6 +52,9 @@ for (const { domain, name, file, tactics } of [
 
     await page.locator('#fileInput').setInputFiles(`${EXAMPLES}/dettect/${file}`);
     await expect(message(page, `for ${name}`)).toBeVisible();
+    await openPage(page, 'Insights');
+    const chart = page.locator('.chart-card').filter({ hasText: 'Visibility % per Tactic' });
+    await expect(chart.locator('.item-row').filter({ hasText: undetectable }).locator('.item-value')).toHaveText('n/a');
   });
 }
 
@@ -173,6 +176,40 @@ test('the groups box asks before clearing groups, and keeps its height while the
   await expect(box.locator('.buttons-wrapper button')).toHaveCount(0);
   const heights = await page.evaluate(() => (window as unknown as { heights: number[] }).heights);
   expect(Math.max(...heights)).toBe(before);
+});
+
+test('a DeTT&CT read that finishes on the MaGMa page refreshes saved scores immediately', async ({ page }) => {
+  await openApp(page);
+  await openPage(page, 'MaGMa');
+  const rule = {
+    domain: 'enterprise-attack',
+    level: 3,
+    id: 'A',
+    attackTechniqueId: 'T1189',
+    implementation: 100,
+    effectiveness: 100,
+  };
+  await loadMagmaFile(page, { name: 'rules.yaml', mimeType: 'text/yaml', buffer: Buffer.from(stringify([rule])) });
+  await openPage(page, 'DeTT&CT');
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      await new Promise((resolve) => window.addEventListener('finish-read', resolve, { once: true }));
+      return read.call(this);
+    };
+  });
+  await page.locator('#fileInput').setInputFiles(`${EXAMPLES}/dettect/enterprise.yaml`);
+  await expect(page.getByText('Loading file...')).toBeVisible();
+  await openPage(page, 'MaGMa');
+  await openTab(page, 'L3');
+  const weight = page.locator('td[data-cell$=":weight"]');
+  await expect(weight).toHaveText('0.00');
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-read')));
+  await expect(message(page, 'DeTT&CT file loaded:')).toBeVisible();
+  const saved: FileUseCase[] = parse(await saveMagmaFile(page));
+  const score = saved.find((row) => row.id === 'A')!.weight as number;
+  expect(score).toBeGreaterThan(0);
+  await expect(weight).toHaveText(score.toFixed(2));
 });
 
 test('the Insights page shows its charts for the loaded DeTT&CT file', async ({ page }) => {

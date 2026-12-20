@@ -87,7 +87,8 @@ export function writeMagmaFile(useCases: UseCase[]): string {
     return baseAttributes;
   });
 
-  return yaml.stringify(exportedUseCases);
+  // YAML block folding can move line breaks or emit invalid indentation in whitespace-only descriptions.
+  return yaml.stringify(exportedUseCases, { blockQuote: false, doubleQuotedAsJSON: true });
 }
 
 // The message after loading a MaGMa file: how many use cases were loaded, which ones failed and why, and the warnings.

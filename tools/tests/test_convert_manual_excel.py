@@ -55,6 +55,56 @@ def test_header_only_list_preserves_the_previous_output(tmp_path):
     assert output.read_text() == 'existing data'
 
 
+@pytest.mark.parametrize('row, message', [
+    ('Rule;0._75;[]', 'not a fraction'),
+    ('Rule;0.75;[];', 'row 2'),
+    ('Rule;0.75;"[]', 'row 2'),
+])
+def test_bad_csv_cells_do_not_shift_columns_or_overwrite_output(tmp_path, row, message):
+    source, output = tmp_path / 'rules.csv', tmp_path / 'previous.yaml'
+    source.write_text(f'displayName;Implementation;techniques\n{row}\n')
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match=message):
+        manual_excel.convert(source, output)
+    assert output.read_text() == 'existing data'
+
+
+def test_quoted_csv_fields_blanks_and_bom_survive(tmp_path):
+    source, output = tmp_path / 'rules.csv', tmp_path / 'rules.yaml'
+    source.write_text('\ufeffdisplayName;Implementation;techniques\n"Rule; ""A""";;[]\n\nNA;7.5e-1\n')
+    manual_excel.convert(source, output)
+    a, b = yaml.safe_load(output.read_text())
+    assert a['name'] == 'Rule; "A"' and 'implementation' not in a
+    assert b['name'] == 'NA' and b['implementation'] == 75
+
+
+@pytest.mark.parametrize('extension', ['csv', 'xlsx'])
+def test_duplicate_input_columns_are_rejected_before_pandas_renames_them(tmp_path, extension):
+    source, output = tmp_path / f'rules.{extension}', tmp_path / 'previous.yaml'
+    rows = [['displayName', 'Implementation', 'techniques', 'techniques'], ['Rule', '0.5', '[]', "['T1059']"]]
+    if extension == 'xlsx':
+        book = Workbook()
+        for row in rows:
+            book.active.append(row)
+        book.save(source)
+    else:
+        source.write_text('\n'.join(';'.join(row) for row in rows))
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match='Duplicate.*techniques'):
+        manual_excel.convert(source, output)
+    assert output.read_text() == 'existing data'
+
+
+def test_output_cannot_be_an_alias_of_the_input(tmp_path):
+    source, output = tmp_path / 'rules.csv', tmp_path / 'alias.yaml'
+    original = 'displayName;Implementation;techniques\nRule;0.75;[]\n'
+    source.write_text(original)
+    output.hardlink_to(source)
+    with pytest.raises(ValueError, match='different'):
+        manual_excel.convert(source, output)
+    assert source.read_text() == original
+
+
 def test_native_excel_errors_in_a_rule_list_preserve_the_previous_output(tmp_path):
     book = Workbook()
     sheet = book.active

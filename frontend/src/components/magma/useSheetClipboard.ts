@@ -9,7 +9,7 @@ import { hasTechnique, type UseCase } from '@/domain/magma/useCase';
 import { tacticsStore } from '@/stores/tactics';
 import { canChange, cellText, emptyValue } from './cellRules';
 import { formatCopiedCells, parseCopiedCells } from './copiedCells';
-import { readPastedValue } from './pastedValues';
+import { pastedParents, readPastedValue } from './pastedValues';
 import { cellAt, type SheetGrid } from './sheetGrid';
 import { isMultiline, type UseCaseColumn } from './useCaseColumns';
 import type { useIdEditing } from './useIdEditing';
@@ -109,7 +109,7 @@ export function useSheetClipboard(
     }
   };
 
-  // Several pasted cells go in from the cell with the cursor, right and down in the order of the columns, as one undo
+  // Several cells paste right and down from the top left of a selection or the cursor, as one undo
   // step. Rows below the last get new use cases. Calculated and locked cells are skipped, and a first row with the column
   // titles is left out. A value that does not fit its column (see pastedValues.ts) is left out, and the message lists
   // it. The pasted cells are selected.
@@ -127,6 +127,13 @@ export function useSheetClipboard(
     const uids = rows.slice(startRow, startRow + body.length).map((useCase) => useCase.uid);
     const existing = uids.length;
     const incomingIds = new Set(startColumn.kind === 'id' ? body.map((row) => row[0]!.trim()) : []);
+    // A temporary ID must not take an unresolved link and then rewrite it when the row is renamed.
+    const parentIndex = pastedColumns.findIndex((column) => column.kind === 'parent');
+    if (parentIndex >= 0 && existing < body.length) {
+      for (const row of body) {
+        for (const id of pastedParents(row[parentIndex] ?? '')) incomingIds.add(id);
+      }
+    }
     const problems: string[] = [];
     let beyondLastColumn = 0;
     const changed = magma.clipboardEdit(`Paste ${rowsText} into ${tab}`, () => {
@@ -242,7 +249,14 @@ export function useSheetClipboard(
     if (oneValue) {
       pasteOne(useCase, column, cells[0]![0]!);
     } else {
-      pasteBlock(useCase, column, cells, format === CELLS);
+      const origin = selection.rows.value[0];
+      const firstField = selection.columns.value[0];
+      pasteBlock(
+        origin ? magma.getUseCaseByUid(origin)! : useCase,
+        firstField ? grid.columnOf.value.get(firstField)! : column,
+        cells,
+        format === CELLS,
+      );
     }
   };
 

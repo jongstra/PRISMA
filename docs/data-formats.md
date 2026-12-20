@@ -1,6 +1,6 @@
 # PRISMA's files
 
-The files you load into PRISMA, and what PRISMA does with them. Examples are in [`examples/`](../examples/) and [`templates/`](../templates/).
+Use UTF-8 for YAML and CSV files. Examples are in [`examples/`](../examples/) and [`templates/`](../templates/).
 
 | File | Made by | Loaded with |
 |---|---|---|
@@ -83,7 +83,7 @@ PRISMA replaces only domains with at least one accepted row. Before replacing ex
 - PRISMA calculates the scores of L1 and L2, the `weight` and the risk itself. **Save MaGMa YAML** also writes the scores and the `weight` (and `impact`, the same as `weight`), for information only; the risk is not saved.
 - An empty percentage counts as 0%. A `.nan` from an older version of PRISMA counts as empty.
 
-**Editing cells.** A sorted sheet keeps its row order while you edit a selection. Clicking Save commits the same ID changes as pressing Enter. Plain text pasted into a description stays in that field, including tabs and line breaks. To paste several descriptions as separate rows, copy the cells as a range from PRISMA or a spreadsheet that supplies table data. PRISMA ranges preserve indentation and all linked parent IDs. The parent picker still chooses one parent. Cutting Override on a linked rule keeps it enabled if manual Visibility is outside the cut. Undo and Redo act on a pending ID rename as one edit.
+**Editing cells.** A sorted sheet keeps its row order while you edit a selection. Clicking Save commits the same ID changes as pressing Enter. Plain text pasted into a description stays in that field, including tabs and line breaks. To paste several descriptions as separate rows, copy the cells as a range from PRISMA or a spreadsheet that supplies table data. A block paste starts at the top left of a selected range, even if you selected it backwards. PRISMA ranges preserve indentation and all linked parent IDs. The parent picker still chooses one parent. Cutting Override on a linked rule keeps it enabled if manual Visibility is outside the cut. Undo and Redo act on a pending ID rename as one edit.
 
 Pasting a percentage replaces the whole value. Single cells and ranges accept decimals such as `.5`, `2.` and `72,5%`. A value outside 0–100 or malformed text leaves the previous value in place and shows an error.
 
@@ -93,7 +93,7 @@ Pasting a percentage replaces the whole value. Single cells and ranges accept de
 
 Both converters read the saved results of formulas. Recalculate and save the workbook in Excel or LibreOffice before converting it. The MaGMa converter warns when L2 cases have no L1 parent, which can happen when formula results are missing.
 
-Both converters check `.xlsx` input cells for Excel errors before reading values. Empty conversions, invalid fractions, parent cycles and unknown techniques stop before any output is written. Both tools trim technique IDs and check them in uppercase against the selected domain in the bundled ATT&CK catalog. They preserve text identifiers such as `007` and stop before writing if two rules would receive the same ID after splitting by technique. Save legacy `.xls` files as `.xlsx` first.
+Use a separate output file. Both converters reject duplicate input headings and check `.xlsx` input cells for Excel errors before reading values. Empty conversions, invalid fractions, parent cycles and unknown techniques stop before any output is written. Both tools trim technique IDs and check them in uppercase against the selected domain in the bundled ATT&CK catalog. They preserve text identifiers such as `007` and stop before writing if two rules would receive the same ID after splitting by technique. Save legacy `.xls` files as `.xlsx` first.
 
 **The MaGMa template** ([`templates/`](../templates/)) is converted by `tools/convert_magma_excel.py`, which reads three sheets:
 

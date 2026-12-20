@@ -6,7 +6,9 @@ import { computed } from 'vue';
 import BarChart from '@/components/common/BarChart.vue';
 import ChartCard from '@/components/common/ChartCard.vue';
 import { barColor } from '@/components/common/barColor';
-import { average, businessRisks, cumulativeUseCases, distinctCount } from '@/domain/magma/summary';
+import { useCasesPerDataSource } from '@/domain/magma/dataSources';
+import { linkedTechniqueCounts } from '@/domain/magma/techniques';
+import { average, businessRisks, cumulativeUseCases } from '@/domain/magma/summary';
 import { magmaStore } from '@/stores/magma';
 import { tacticsStore } from '@/stores/tactics';
 
@@ -58,8 +60,8 @@ const counts = computed(() => [
   { label: 'L1 use cases', value: l1UseCases.value.length },
   { label: 'L2 use cases', value: magma.useCasesOnLevel(2, store.domain).length },
   { label: 'L3 use cases', value: l3UseCases.value.length },
-  { label: 'Techniques covered', value: distinctCount(l3UseCases.value.map((useCase) => useCase.attackTechniqueId)) },
-  { label: 'Data sources used', value: distinctCount(l3UseCases.value.map((useCase) => useCase.dataSource)) },
+  { label: 'Techniques covered', value: linkedTechniqueCounts(l3UseCases.value).length },
+  { label: 'Data sources used', value: useCasesPerDataSource(l3UseCases.value).length },
 ]);
 </script>
 

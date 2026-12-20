@@ -109,6 +109,7 @@ export const tacticsStore = defineStore('tactics', {
     maxVisibilityRatio: 1 as number,
     minTotalOccurrencesBinned: 0 as number,
     pinnedTooltipId: '' as string,
+    loadingDettect: false,
     dettectFileNames: {} as Record<string, string>, // the name of the loaded DeTT&CT file, per domain
   }),
 
@@ -220,9 +221,13 @@ export const tacticsStore = defineStore('tactics', {
     async fetchTactics() {
       const data = await loadCatalog();
       for (const key of Object.values(DOMAIN_KEYS)) {
-        const tactics = data?.[key]?.tactics;
+        const domain = data?.[key];
+        const tactics = domain?.tactics;
         if (
           !Array.isArray(tactics) ||
+          !Array.isArray(domain.data_components) ||
+          !Array.isArray(domain.groups) ||
+          !Array.isArray(domain.platforms) ||
           !tactics.length ||
           tactics.some((t) => !Array.isArray(t?.techniques) || !t.techniques.length)
         ) {

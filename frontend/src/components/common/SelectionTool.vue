@@ -91,7 +91,11 @@ const updateThumb = () => {
 };
 watch(
   () => selectedItems.value.length,
-  () => nextTick(updateThumb),
+  (count) => {
+    // Removing the final chip or unmarking it in a tooltip also hides the switch.
+    if (!count && onlyShowSelected.value) onlyShowSelected.value = false;
+    nextTick(updateThumb);
+  },
 );
 onMounted(() => {
   window.addEventListener('resize', updateThumb);

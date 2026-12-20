@@ -26,10 +26,13 @@ export const cellSelector = (cell: Cell) => `[data-cell="${cell.uid}:${cell.fiel
  */
 export function cellAt(event: Event): { cell: Cell; target: HTMLElement } | null {
   const target = event.target as HTMLElement;
-  const place = target.closest<HTMLElement>('td[data-cell]')?.dataset.cell;
-  if (!place || target.closest('.option-picker input')) {
-    return null;
-  }
+  const cell = cellOf(target);
+  return cell && !target.closest('.option-picker input') ? { cell, target } : null;
+}
+
+export function cellOf(element: Element | null): Cell | null {
+  const place = element?.closest<HTMLElement>('td[data-cell]')?.dataset.cell;
+  if (!place) return null;
   const [uid, field] = place.split(':') as [string, string];
-  return { cell: { uid, field }, target };
+  return { uid, field };
 }

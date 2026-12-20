@@ -13,6 +13,16 @@ const NO = ['no', 'false', '0', 'off', 'nee', ''];
 
 const firstWord = (text: string) => text.trim().split(/\s+/)[0] ?? '';
 
+// The picker shows one parent. A copied cell must also retain any other imported links.
+export function pastedParents(text: string): string[] {
+  const ids = text.split(',').map((id) => id.trim());
+  if (ids.length > 1 && ids.every((id) => !/\s/.test(id))) {
+    const linked = [...new Set(ids.filter((id) => id && id !== 'none'))];
+    return linked.length ? linked : ['none'];
+  }
+  return [firstWord(text) || 'none'];
+}
+
 /** The value of a pasted text for a column. techniqueIds are the ATT&CK techniques of the domain. */
 export function readPastedValue(
   column: UseCaseColumn,
@@ -41,13 +51,7 @@ export function readPastedValue(
       return techniqueIds.has(id) ? { value: id } : { problem: `"${id}" is not an ATT&CK technique` };
     }
     case 'parent': {
-      // The picker shows one parent. A copied cell must also retain any other imported links.
-      const ids = trimmed.split(',').map((id) => id.trim());
-      if (ids.length > 1 && ids.every((id) => !/\s/.test(id))) {
-        const linked = [...new Set(ids.filter((id) => id && id !== 'none'))];
-        return { value: linked.length ? linked : ['none'] };
-      }
-      return { value: [firstWord(trimmed) || 'none'] };
+      return { value: pastedParents(trimmed) };
     }
     case 'switch': {
       const answer = trimmed.toLowerCase();

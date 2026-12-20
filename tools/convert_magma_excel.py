@@ -228,7 +228,7 @@ def convert(input_file, output_file, domain='enterprise-attack'):
               "If the parent IDs come from formulas, recalculate and save the workbook before converting it.",
               file=sys.stderr)
 
-    save_to_yaml(L1_usecases + L2_usecases + L3_usecases, output_file)
+    save_to_yaml(L1_usecases + L2_usecases + L3_usecases, output_file, input_file=input_file)
     
     print(f"Data successfully converted and saved to {output_file}: {len(L1_usecases)} L1, {len(L2_usecases)} L2 and {len(L3_usecases)} L3 use cases.")
 

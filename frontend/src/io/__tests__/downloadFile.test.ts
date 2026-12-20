@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { downloadFile } from '../downloadFile';
-import './blobText';
 
 afterEach(() => {
   vi.useRealTimers();

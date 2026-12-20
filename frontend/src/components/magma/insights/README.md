@@ -4,7 +4,7 @@ The Insights tab of the MaGMa page: charts about the use cases per level, data s
 
 | Name | Description |
 |---|---|
-| [`__tests__/`](__tests__/) | Tests for the hint on the improvement potential bars |
+| [`__tests__/`](__tests__/) | Tests for the improvement potential bars and their hints |
 | [`InsightDataSourceMeanEffectiveness.vue`](InsightDataSourceMeanEffectiveness.vue) | Mean effectiveness per data source |
 | [`InsightDataSourceMeanImplementation.vue`](InsightDataSourceMeanImplementation.vue) | Mean implementation per data source |
 | [`InsightDataSourceMeanVisibility.vue`](InsightDataSourceMeanVisibility.vue) | Mean visibility per data source |

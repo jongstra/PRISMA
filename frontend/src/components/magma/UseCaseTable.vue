@@ -65,10 +65,10 @@ const ariaSort = (field: string) => (sort.value?.field === field ? sort.value.di
 const editing = ref(false);
 const heldOrder = shallowRef<Map<string, number>>();
 const stopEditing = (event: FocusEvent) => {
+  magma.endStepGroup(); // Leaving a field ends its typing step, even within the same row.
   const row = event.currentTarget as HTMLElement;
   if (!(event.relatedTarget instanceof Node && row.contains(event.relatedTarget))) {
     editing.value = false;
-    magma.endStepGroup(); // typing in the row ends: a next change makes a new undo step
   }
 };
 
@@ -139,7 +139,7 @@ const deletableSelected = computed(() =>
 
 const onSheetKeydown = sheetKeydown(grid, selection, focus);
 const changes = useSheetChanges(grid, selection);
-const { changeValue, onTextInput, onPercentageInput } = changes;
+const { changeValue, onTextInput, beforePercentageInput, onPercentageInput } = changes;
 const ids = useIdEditing(grid, selection, deletableSelected);
 const { clearIdDraft, idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase } = ids;
 const { copiedNote, onCopyOrCut, onPaste } = useSheetClipboard(grid, selection, changes, ids);
@@ -371,6 +371,7 @@ const parentLevelUseCases = computed(() => {
                 frozenClass(index),
               ]"
               :style="frozenLeft(index)"
+              @click.capture="selection.onCellClick"
               @mousedown="(event) => onCellMousedown({ uid: useCase.uid, field: column.field }, event)"
               @mouseenter="(event) => onCellMouseenter({ uid: useCase.uid, field: column.field }, event)"
               @focusin="cellFocused({ uid: useCase.uid, field: column.field })"
@@ -380,6 +381,7 @@ const parentLevelUseCases = computed(() => {
                 type="text"
                 inputmode="decimal"
                 :value="cellText(useCase, column, childCounts)"
+                @beforeinput="beforePercentageInput"
                 @input="(event) => onPercentageInput(useCase, column, event)"
                 :disabled="isLocked(useCase, column)"
               />

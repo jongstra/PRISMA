@@ -69,6 +69,130 @@ for (const [sort, field, text] of [
   });
 }
 
+test('Shift-click keeps a block paste at its anchor and leaves the far control untouched', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page, linkedRules);
+  const names = column(page, 'name');
+  await names.first().click();
+  await names.nth(1).click({ modifiers: ['Shift'] });
+  expect(await selectedIds(page)).toEqual(['A', 'B']);
+  await page.evaluate(() => navigator.clipboard.writeText('One\nTwo\n'));
+  await page.keyboard.press('ControlOrMeta+v');
+  await page.keyboard.press('Escape');
+  await names.first().click();
+  await page
+    .locator('td[data-cell$=":parentIds"] .clear')
+    .nth(1)
+    .click({ modifiers: ['Shift'] });
+  const saved: { id: string; level: number; name: string; parentIds: string[] }[] = parse(await saveMagmaFile(page));
+  expect(saved.filter((r) => r.level === 3).map((r) => [r.id, r.name, r.parentIds])).toEqual(
+    rules.map((r, i) => [r.id, ['One', 'Two'][i] ?? r.name, [i % 2 ? 'Q' : 'P']]),
+  );
+});
+
+test('shrinking a selection after Enter moves typing back into the highlighted rows', async ({ page }) => {
+  await openSheet(page);
+  await selectTwo(page, 'name');
+  for (const key of ['Shift+ArrowDown', 'Enter', 'Enter', 'Shift+ArrowUp']) await page.keyboard.press(key);
+  expect(await selectedIds(page)).toEqual(['A', 'B']);
+  await page.keyboard.type('New');
+  const saved: { level: number; name: string }[] = parse(await saveMagmaFile(page));
+  expect(saved.filter((r) => r.level === 3).map((r) => r.name)).toEqual(['New', 'New', 'Rule 2', 'Rule 3', 'Rule 4']);
+});
+
+test('cutting and pasting a reversed selection leaves the next row intact', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page);
+  await column(page, 'name').nth(1).click();
+  await page.keyboard.press('Shift+ArrowUp');
+  expect(await selectedIds(page)).toEqual(['A', 'B']);
+  await page.keyboard.press('ControlOrMeta+x');
+  await page.keyboard.press('ControlOrMeta+v');
+  const saved: { level: number; name: string }[] = parse(await saveMagmaFile(page));
+  expect(saved.filter((r) => r.level === 3).map((r) => r.name)).toEqual(rules.map((r) => r.name));
+});
+
+test('a shorter paste into a reverse selection keeps subsequent typing in the pasted rows', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page);
+  await column(page, 'name').nth(2).click();
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.evaluate(() => navigator.clipboard.writeText('One\nTwo\n'));
+  await page.keyboard.press('ControlOrMeta+v');
+  expect(await selectedIds(page)).toEqual(['A', 'B']);
+  await page.keyboard.type('New');
+  await expect(column(page, 'name').nth(2)).toHaveValue('Rule 2');
+  await expect(column(page, 'name').first()).toHaveValue('New');
+});
+
+test('a pending ID base follows the cursor when its row leaves the selection', async ({ page }) => {
+  await openSheet(page);
+  await selectTwo(page, 'id');
+  for (const key of ['Shift+ArrowDown', 'Enter', 'Enter']) await page.keyboard.press(key);
+  await page.keyboard.type('Renamed');
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(column(page, 'id').nth(2)).toHaveValue('C');
+  await expect(column(page, 'id').nth(1)).toHaveValue('Renamed-B');
+  await page.keyboard.type('Base');
+  const saved: typeof rules = parse(await saveMagmaFile(page));
+  expect(saved.filter((r) => r.level === 3).map((r) => r.id)).toEqual(['Base-A', 'Base-B', 'C', 'D', 'E']);
+});
+
+test('extending an ID selection by Shift-click keeps the preview cancellable', async ({ page }) => {
+  await openSheet(page);
+  await selectTwo(page, 'id');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Case');
+  await column(page, 'id')
+    .nth(2)
+    .click({ modifiers: ['Shift'] });
+  await expect(column(page, 'id').nth(2)).toHaveValue('Case-C');
+  await page.keyboard.press('Escape');
+  const saved: typeof rules = parse(await saveMagmaFile(page));
+  expect(saved.filter((r) => r.level === 3).map((r) => r.id)).toEqual(rules.map((r) => r.id));
+});
+
+test('generated rows cannot take or rewrite a missing parent from the same paste', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page, linkedRules);
+  await column(page, 'id').last().click();
+  await page.evaluate(() => navigator.clipboard.writeText('E\tRule E\tdesc\tP, L3-1\nF\tRule F\tdesc\tL3-2\n'));
+  await page.keyboard.press('ControlOrMeta+v');
+  const saved: { id: string; parentIds: string[] }[] = parse(await saveMagmaFile(page));
+  expect(saved.find((row) => row.id === 'E')?.parentIds).toEqual(['P', 'L3-1']);
+  expect(saved.find((row) => row.id === 'F')?.parentIds).toEqual(['L3-2']);
+});
+
+test('a discarded percentage character keeps other scores and Redo intact', async ({ page }) => {
+  await openSheet(page);
+  const fields = column(page, 'implementation');
+  await fields.first().fill('80');
+  await button(page, 'Undo').click();
+  await fields.first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.type('a');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('a');
+  await expect(fields.first()).toHaveValue('1');
+  await expect(fields.nth(1)).toHaveValue('2');
+  await button(page, 'Redo').click();
+  await expect(fields.first()).toHaveValue('80');
+});
+
+test('leaving a cell and returning on the same row starts a new Undo step', async ({ page }) => {
+  await openSheet(page);
+  const name = column(page, 'name').first();
+  await name.fill('First');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.type('Second');
+  await expect(name).toHaveValue('Second');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(name).toHaveValue('First');
+});
+
 test('cut after a sorted paste only clears the pasted rows', async ({ page }) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await openSheet(page);

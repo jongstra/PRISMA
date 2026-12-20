@@ -37,10 +37,10 @@ function getTopCoverageComponents(): Component[] {
     }));
 }
 
-// Why the chart is empty: no data component is in use (no DeTT&CT file is loaded), or all of them have full coverage.
+// Why the chart is empty: no file is loaded or no mapped component can improve visibility.
 const emptyText = computed(() =>
   store.currentDomain?.data_components?.some((component) => component.visibility)
-    ? 'Every data component in use has full coverage.'
+    ? 'No gaps in coverage for components in use that map to techniques.'
     : 'Load a DeTT&CT file on the DeTT&CT page to see this suggestion.',
 );
 

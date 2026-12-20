@@ -20,8 +20,3 @@ export function average(values: unknown[]): number | null {
     ? values.reduce<number>((sum, value) => sum + (Number(value) || 0), 0) / values.length
     : null;
 }
-
-/** The number of different values, without 'none' and empty ones: e.g. the techniques or data sources of L3 rules. */
-export function distinctCount(values: unknown[]): number {
-  return new Set(values.filter((value) => value && value !== 'none')).size;
-}

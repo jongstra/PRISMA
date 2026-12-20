@@ -52,7 +52,21 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
     (range, previous) => {
       const draft = idDraft.value;
       if (draft && range && (selection.active.value || range.anchor === previous?.anchor)) {
-        idDraft.value = { ...draft, preview: letteredPreview(draft.uid, draft.text.trim()) };
+        // Shrinking a range after Enter can exclude the field being edited. Move the draft with
+        // the cursor before its old field blurs, so no excluded row gets renamed.
+        const { anchor } = range;
+        const includesDraft = selection.active.value
+          ? selection.columns.value.includes('id') && selection.rows.value.includes(draft.uid)
+          : anchor.field === 'id' && anchor.uid === draft.uid;
+        let uid = draft.uid;
+        if (!includesDraft) {
+          if (anchor.field !== 'id' || magma.getUseCaseByUid(anchor.uid)?.permanent) {
+            clearIdDraft();
+            return;
+          }
+          uid = anchor.uid;
+        }
+        idDraft.value = { uid, text: draft.text, preview: letteredPreview(uid, draft.text.trim()) };
       }
     },
     { flush: 'sync' },

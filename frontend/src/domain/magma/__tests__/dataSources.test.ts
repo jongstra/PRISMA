@@ -53,6 +53,7 @@ describe('useCasesPerDataSource', () => {
         { dataSource: 'EDR' },
         { dataSource: 'EDR' },
         { dataSource: '' },
+        { dataSource: '   ' },
         {},
       ]),
     ).toEqual([

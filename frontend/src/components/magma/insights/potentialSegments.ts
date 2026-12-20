@@ -8,16 +8,11 @@ export function potentialSegments(useCase: {
   effectiveness?: unknown;
   potential?: unknown;
 }) {
-  const visibility = Number(useCase.visibility);
-  const implementation = Number(useCase.implementation);
-  const effectiveness = Number(useCase.effectiveness);
-  const potential = Number(useCase.potential);
-  const missing = 300 - visibility - implementation - effectiveness;
-  return [
-    { value: ((100 - visibility) / missing) * potential, color: SCORE_COLORS.visibility },
-    { value: ((100 - implementation) / missing) * potential, color: SCORE_COLORS.implementation },
-    { value: ((100 - effectiveness) / missing) * potential, color: SCORE_COLORS.effectiveness },
-  ];
+  const scores = ['visibility', 'implementation', 'effectiveness'] as const;
+  const gaps = scores.map((score) => 100 - (Number(useCase[score]) || 0));
+  const missing = gaps.reduce((total, gap) => total + gap, 0);
+  const scale = missing ? Number(useCase.potential ?? 100) / missing : 0;
+  return scores.map((score, i) => ({ value: gaps[i]! * scale, color: SCORE_COLORS[score] }));
 }
 
 // The pink hint on an improvement potential bar: the three scores behind it, so the parts can be read as numbers.

@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { isYamlFile, readYamlFile } from '../readYamlFile';
-import './blobText';
 
 describe('readYamlFile', () => {
   it('recognises a YAML file by its type or its extension', () => {
@@ -8,6 +7,11 @@ describe('readYamlFile', () => {
     expect(isYamlFile(new File([''], 'DATA.YML'))).toBe(true);
     expect(isYamlFile(new File([''], 'data', { type: 'application/x-yaml' }))).toBe(true);
     expect(isYamlFile(new File([''], 'notes.txt', { type: 'text/plain' }))).toBe(false);
+  });
+
+  it('rejects invalid UTF-8 before distinct IDs can collapse to the same replacement character', async () => {
+    const file = new File(['id: caf', new Uint8Array([0xe9])], 'rules.yaml');
+    await expect(readYamlFile(file)).rejects.toThrow('UTF-8');
   });
 
   it('reads the YAML in a file, and explains when it is not valid YAML', async () => {

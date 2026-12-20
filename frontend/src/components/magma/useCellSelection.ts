@@ -5,7 +5,7 @@
 // a search field or switch there changes all selected cells; a click elsewhere in the sheet, a click outside it, moving
 // the cursor out of it with the keyboard, or Esc ends it. Only the given columns can be selected.
 // See cellSelection.ts.
-import { computed, onMounted, onUnmounted, readonly, ref, type Ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, readonly, ref, type Ref } from 'vue';
 import {
   blockFields,
   blockRowUids,
@@ -16,6 +16,8 @@ import {
   type CellSelection,
 } from './cellSelection';
 import { nextCell } from './cellNavigation';
+import { hasIdDraft } from './undoKeys';
+import { cellOf } from './sheetGrid';
 
 export type SheetSelection = ReturnType<typeof useCellSelection>;
 
@@ -23,6 +25,7 @@ export type SheetSelection = ReturnType<typeof useCellSelection>;
 export function useCellSelection(rowUids: Ref<string[]>, fields: Ref<string[]>, focusCell: (cell: Cell) => boolean) {
   const selection = ref<CellSelection | null>(null);
   const dragging = ref(false);
+  let extending = false;
   let start: Cell | null = null; // the cell where the mouse button was pressed: dragging from it starts a selection
 
   const block = computed(() => selectionBlock(selection.value, rowUids.value, fields.value));
@@ -61,14 +64,18 @@ export function useCellSelection(rowUids: Ref<string[]>, fields: Ref<string[]>, 
     if (event.button !== 0) {
       return;
     }
+    extending = false;
     if (!selectable(cell)) {
       clear();
       return;
     }
     if (event.shiftKey && selection.value) {
+      extending = true;
       event.preventDefault(); // no text selection and no focus change: the block grows to this cell
       selection.value = { ...selection.value, focus: cell };
-      focusActiveCell();
+      // Keep an active ID draft editable while its cell is still in the range.
+      const cursor = cellOf(document.activeElement);
+      if (!cursor || !isSelected(cursor) || !hasIdDraft(document.activeElement)) focusActiveCell();
       return;
     }
     start = cell;
@@ -79,6 +86,15 @@ export function useCellSelection(rowUids: Ref<string[]>, fields: Ref<string[]>, 
       // take it) the cursor stays where it is, instead of going nowhere.
       event.preventDefault();
       focusCell(cell);
+    }
+  }
+
+  // The click following a Shift-press would focus the far field or activate its picker or switch.
+  function onCellClick(event: MouseEvent) {
+    if (extending && event.detail > 0) {
+      extending = false;
+      event.preventDefault();
+      event.stopPropagation();
     }
   }
 
@@ -94,7 +110,11 @@ export function useCellSelection(rowUids: Ref<string[]>, fields: Ref<string[]>, 
   // cell that can (none can when only calculated or locked cells are selected).
   function focusActiveCell() {
     const cells = rows.value.flatMap((uid) => columns.value.map((field) => ({ uid, field })));
-    [selection.value!.anchor, ...cells].some((cell) => focusCell(cell));
+    if (![selection.value!.anchor, ...cells].some(focusCell)) {
+      // A locked-only selection must not leave the cursor editing a row outside it.
+      const current = document.activeElement;
+      if (current instanceof HTMLElement && current.closest('[data-cell]')) current.blur();
+    }
   }
 
   function onCellMouseenter(cell: Cell, event: MouseEvent) {
@@ -125,12 +145,24 @@ export function useCellSelection(rowUids: Ref<string[]>, fields: Ref<string[]>, 
     }
     const corner = { uid: rowUids.value[next.row]!, field: fields.value[next.column]! };
     selection.value = { anchor, focus: corner };
+    // Enter or Tab may have moved the cursor to a cell the new selection no longer includes.
+    if (!inBlock(block.value!, ...position(cursor))) focusAfterUpdate();
     return corner;
   }
 
   /** Selects the block from one cell to another, such as the cells that were just pasted. */
   const select = (anchor: Cell, focus: Cell) => {
     selection.value = { anchor, focus };
+    focusAfterUpdate();
+  };
+
+  // A paste or resized ID preview can change both the active row and its displayed text.
+  // Select it after Vue updates the fields, unless the user already changed the selection.
+  const focusAfterUpdate = () => {
+    const range = selection.value;
+    nextTick(() => {
+      if (selection.value === range) focusActiveCell();
+    });
   };
 
   const onMouseup = () => {
@@ -174,6 +206,7 @@ export function useCellSelection(rowUids: Ref<string[]>, fields: Ref<string[]>, 
     dragging,
     cellClasses,
     onCellMousedown,
+    onCellClick,
     onCellMouseenter,
     onCellFocusin,
     clear,

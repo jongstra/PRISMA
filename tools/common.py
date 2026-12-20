@@ -14,6 +14,18 @@ import yaml
 EXCEL_ERRORS = {'#N/A', '#REF!', '#VALUE!', '#NAME?', '#DIV/0!', '#NUM!', '#NULL!'}
 
 
+def input_columns(headers, expected, source):
+    """Check before pandas silently renames duplicate headings such as 'techniques' to 'techniques.1'."""
+    found = {}
+    for index, header in enumerate(headers):
+        name = ' '.join(str(header).split())
+        if name in expected:
+            if name in found:
+                raise ValueError(f'Duplicate column "{name}" in {source}.')
+            found[name] = index
+    return set(found.values())
+
+
 def read_excel_sheets(file_path, columns_by_sheet):
     """Report input errors before pandas turns them into indistinguishable blank cells."""
     if not str(file_path).lower().endswith('.xlsx'):
@@ -30,7 +42,7 @@ def read_excel_sheets(file_path, columns_by_sheet):
             header = next((row for row in rows if any(cell.value in columns for cell in row)), None)
             if header is None:
                 raise ValueError(f"No matching column headings found in sheet '{name}'.")
-            inputs = {i for i, cell in enumerate(header) if ' '.join(str(cell.value).split()) in columns}
+            inputs = input_columns((cell.value for cell in header), columns, f"sheet '{name}'")
             problems = []
             for row in rows:
                 # A sparse sheet can omit trailing blank cells.
@@ -50,7 +62,9 @@ def fraction_to_percentage(value):
     if pd.isnull(value):
         return None
     try:
-        fraction = Decimal(str(value))
+        # Decimal silently removes underscores anywhere, even in malformed fractions such as 0._75.
+        text = str(value)
+        fraction = None if '_' in text else Decimal(text)
     except InvalidOperation:
         fraction = None
     if fraction is None or not fraction.is_finite() or not 0 <= fraction <= 1:
@@ -96,14 +110,16 @@ def technique_ids(domain):
     return ids
 
 
-def save_to_yaml(yaml_entries, output_file):
+def save_to_yaml(yaml_entries, output_file, *, input_file):
     """Check final IDs after splitting by technique, before touching any existing output."""
+    if Path(output_file).exists() and Path(input_file).samefile(output_file):
+        raise ValueError('Choose a different output file to keep the original spreadsheet intact.')
     if not yaml_entries:
         raise ValueError('Nothing was converted: no use cases to save.')
     parents = {}
     for entry in yaml_entries:
         domain, identifier = entry['domain'], entry['id']
-        if identifier in ('IN', 'THR', 'none') or re.search(r'[\s,]', identifier):
+        if identifier in ('IN', 'THR', 'none') or re.search(r'[\s,\ufeff]', identifier):
             raise ValueError(f'Invalid or reserved use case ID "{identifier}" in {domain}.')
         if (domain, identifier) in parents:
             raise ValueError(f'Duplicate use case ID "{identifier}" in {domain} after splitting rules by technique.')
