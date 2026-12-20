@@ -6,9 +6,11 @@ import '@fontsource/inter/latin-700.css';
 import './assets/main.css';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
+import { version } from '../package.json';
 import App from './App.vue';
 import router from './router';
 
+document.title = `PRISMA v${version}`;
 const app = createApp(App);
 app.use(createPinia());
 app.use(router);

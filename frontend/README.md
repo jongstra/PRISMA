@@ -34,6 +34,21 @@ npm run lint        # check the code for common mistakes
 npm run format      # format the code
 ```
 
+## Hosting PRISMA
+
+Build the [stable release](../CHANGELOG.md) from the `frontend/` directory.
+
+```sh
+npm ci
+npm run build
+```
+
+1. Copy the contents of `dist/` to the root of a dedicated HTTPS site. Keep `assets/`, the ATT&CK catalog and its licence with `index.html`. The server only needs to serve static files. Keep your DeTT&CT and MaGMa files outside the web root.
+2. Serve `index.html` at `/`, `/insights` and `/magma` so [Vue Router](https://router.vuejs.org/guide/essentials/history-mode.html) can open each page directly. Serve the JSON and assets as files and return 404 for missing files.
+3. Open each address directly in a fresh tab. On the home page, check that the Enterprise matrix appears, then follow the [demo](../README.md#try-it) to verify both imports.
+
+When upgrading, replace the build and catalog together. Have users save their MaGMa work before reloading. The browser tab shows the PRISMA version, and the DeTT&CT legend shows the ATT&CK version.
+
 ## Tests
 
 - **Unit tests** (`src/**/__tests__/`, Vitest): the calculations, the file checks and the components, each on its own. They run in a few seconds and need no browser.

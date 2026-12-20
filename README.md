@@ -10,7 +10,11 @@
 
 PRISMA shows which business risks, such as ransomware, your security monitoring covers least, and where there is most room to improve. It calculates this from two things your security team maintains: the log data you collect, described with [DeTT&CT](https://github.com/rabobank-cdc/DeTTECT) (an open-source method to score log sources), and your detection rules, which you build and score in PRISMA following the [MaGMa use case framework 2.0](docs/MaGMa%202.0%20functional%20documentation%20EN.pdf) (a method that links detection rules to business risks). Both are mapped onto MITRE ATT&CK®, the standard catalogue of attack techniques. PRISMA is open source and runs locally in your browser: no backend, no account, and your files stay on your computer.
 
+**[PRISMA v1.0.0](CHANGELOG.md)** is the first stable release. [Run it locally](#installation-instructions) or [host it on your own web server](frontend/README.md#hosting-prisma).
+
 https://github.com/user-attachments/assets/b14a9f3e-77bb-4f7e-8fd6-b3a10218e469
+
+*The original demo shows an earlier build. The browser tab shows the version you are running.*
 
 ## What you get
 
@@ -22,8 +26,6 @@ https://github.com/user-attachments/assets/b14a9f3e-77bb-4f7e-8fd6-b3a10218e469
 
 **For security teams:** score your rules, see where coverage is thinnest, and choose the next improvement.<br>
 **For CISOs, managers and boards:** a ranked overview for a budget or board discussion. Ask: which risk scores highest, why, and what are the first three fixes? Bring the ranking and the trend to the board, not the single number.
-
-**Status:** pre-release. There is no tagged version, hosting guide or vulnerability contact yet; expect rough edges in the interface.
 
 ## How it works
 
@@ -80,6 +82,8 @@ PRISMA keeps no history, and a reload clears your work: save it with **Save MaGM
 
 Your two files describe where your detection is weak. Store and share them as sensitive information.
 
+If you find a vulnerability, follow the [security reporting instructions](SECURITY.md).
+
 ## What's in this repository
 
 | Name | Description |
@@ -90,14 +94,16 @@ Your two files describe where your detection is weak. Store and share them as se
 | [`frontend/`](frontend/) | The PRISMA web application |
 | [`templates/`](templates/) | MaGMa Excel template, for preparing many use cases |
 | [`tools/`](tools/) | A notebook that builds the ATT&CK catalog, and scripts that convert Excel files |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release notes and supported file formats |
 | [`LICENCE`](LICENCE) | Licence of this project. MITRE's licence for the ATT&CK data in the catalog and the MaGMa template is in [`frontend/public/LICENCE-ATTACK.txt`](frontend/public/LICENCE-ATTACK.txt) |
+| [`SECURITY.md`](SECURITY.md) | How to report a vulnerability |
 
 ## Installation Instructions
 
 ### Install Node.js
 If you do not have Node.js installed, please [download](https://nodejs.org/en/download) and install it. After this step, it is assumed that you have Node.js installed with npm as the package manager.
 
-**Note:** PRISMA needs Node.js 22.22 or newer: version 22 (from 22.22), 24 (from 24.15), or 26 and later. It was last tested with Node.js v26.10.0 (October 2026). You can check your installed version with `node -v`.
+PRISMA supports Node.js 22 from 22.22.2, 24 from 24.15.0, and 26 or later. Check your version with `node -v`.
 
 ### Clone this Repository
 ```sh
