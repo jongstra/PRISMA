@@ -144,6 +144,18 @@ def test_text_ids_and_parent_references_survive_excel_and_yaml(tmp_path):
     assert "- '009'" in text
 
 
+def test_a_small_manual_visibility_stays_manual_and_repeated_techniques_count_once(tmp_path):
+    book = load_workbook(TEMPLATE, data_only=True)
+    sheet = book['L3 UC']
+    sheet['F3'], sheet['I3'], sheet['P3'] = 'R', 'T1030, t1030', 0.00001
+    source, output = tmp_path / 'small.xlsx', tmp_path / 'small.yaml'
+    book.save(source)
+    magma_excel.convert(source, output)
+    rule, = [r for r in yaml.safe_load(output.read_text()) if r['level'] == 3]
+    assert rule['id'] == 'R' and rule['attackTechniqueId'] == 'T1030'
+    assert rule['visibility'] == 0.001 and rule['visibilityFromAttackTechniqueOverride'] is True
+
+
 def test_cyclic_parent_links_preserve_output(tmp_path):
     book = load_workbook(TEMPLATE, data_only=True)
     sheet = book['L2 UC']

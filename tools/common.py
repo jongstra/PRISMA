@@ -1,6 +1,7 @@
 """Shared input checks and MaGMa output for both spreadsheet converters."""
 import json
 import re
+from decimal import Decimal, InvalidOperation
 from functools import cache
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -45,16 +46,21 @@ def read_excel_sheets(file_path, columns_by_sheet):
 
 
 def fraction_to_percentage(value):
-    """Convert a spreadsheet fraction to a percentage, validating before rounding."""
+    """Keep the entered precision. A tiny manual visibility must not become an automatic zero."""
     if pd.isnull(value):
         return None
     try:
-        fraction = float(value)
-    except (ValueError, TypeError):
+        fraction = Decimal(str(value))
+    except InvalidOperation:
         fraction = None
-    if isinstance(value, bool) or fraction is None or not 0 <= fraction <= 1:
+    if fraction is None or not fraction.is_finite() or not 0 <= fraction <= 1:
         raise ValueError(f'"{value}" is not a fraction from 0 to 1')
-    return round(fraction * 100, 2)
+    return float(fraction * 100)
+
+
+def unique_techniques(techniques):
+    """Normalize before assigning letters so repeated techniques cannot change the averages."""
+    return list(dict.fromkeys(t.strip().upper() for t in techniques))
 
 
 def split_rule(identifier, name, techniques):

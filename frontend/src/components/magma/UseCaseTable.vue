@@ -140,12 +140,9 @@ const deletableSelected = computed(() =>
 const onSheetKeydown = sheetKeydown(grid, selection, focus);
 const changes = useSheetChanges(grid, selection);
 const { changeValue, onTextInput, onPercentageInput } = changes;
-const { clearIdDraft, idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase } = useIdEditing(
-  grid,
-  selection,
-  deletableSelected,
-);
-const { copiedNote, onCopyOrCut, onPaste } = useSheetClipboard(grid, selection, changes, clearIdDraft);
+const ids = useIdEditing(grid, selection, deletableSelected);
+const { clearIdDraft, idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase } = ids;
+const { copiedNote, onCopyOrCut, onPaste } = useSheetClipboard(grid, selection, changes, ids);
 const { markForDelete, markedForDelete, deleteUseCases, confirmRemoveUseCaseLevel } = useSheetDelete(
   grid,
   selection,

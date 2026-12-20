@@ -31,6 +31,7 @@ describe('readPastedValue', () => {
   it('reads a parent by its ID, also one that does not exist (yet), and empty as no parent', () => {
     expect(read('parentIds', ' THR-1 ')).toEqual({ value: ['THR-1'] });
     expect(read('parentIds', 'THR-1 L2 THR UC')).toEqual({ value: ['THR-1'] });
+    expect(read('parentIds', 'none, P, P, Q')).toEqual({ value: ['P', 'Q'] });
     expect(read('parentIds', '')).toEqual({ value: ['none'] });
   });
 

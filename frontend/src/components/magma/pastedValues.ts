@@ -43,8 +43,9 @@ export function readPastedValue(
     case 'parent': {
       // The picker shows one parent. A copied cell must also retain any other imported links.
       const ids = trimmed.split(',').map((id) => id.trim());
-      if (ids.length > 1 && ids.every((id) => id && !/\s/.test(id))) {
-        return { value: [...new Set(ids)] };
+      if (ids.length > 1 && ids.every((id) => !/\s/.test(id))) {
+        const linked = [...new Set(ids.filter((id) => id && id !== 'none'))];
+        return { value: linked.length ? linked : ['none'] };
       }
       return { value: [firstWord(trimmed) || 'none'] };
     }

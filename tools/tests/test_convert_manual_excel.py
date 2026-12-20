@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_one_L3_use_case_per_rule_and_technique():
     rules = pd.DataFrame([
-        {'displayName': 'Rule A', 'Implementation': 0.5, 'techniques': "['T1059', 'T1105']"},
+        {'displayName': 'Rule A', 'Implementation': 0.5, 'techniques': "['T1059', 'T1105', ' t1059 ']"},
         {'displayName': 'Rule B', 'Implementation': 1, 'techniques': None},
     ])
     usecases = manual_excel.process_data(rules, 'enterprise-attack')
@@ -30,7 +30,7 @@ def test_one_L3_use_case_per_rule_and_technique():
 def test_rows_that_cannot_be_converted_are_listed_and_nothing_is_converted():
     rules = pd.DataFrame([
         {'displayName': 'Fine', 'Implementation': 0.5, 'techniques': "['T1059']"},
-        {'displayName': None, 'Implementation': 0.5, 'techniques': "['T1059', 'T1105']"},
+        {'displayName': None, 'Implementation': 0.5, 'techniques': "['T1059', 'T1105', ' t1059 ']"},
         {'displayName': 'Text', 'Implementation': 'abc', 'techniques': None},
         {'displayName': 'Too much', 'Implementation': 1.5, 'techniques': None},
         {'displayName': 'Typo', 'Implementation': 0.5, 'techniques': "['T1059'"},

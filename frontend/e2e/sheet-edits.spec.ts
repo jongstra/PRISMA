@@ -430,3 +430,60 @@ test('pasting technique and override together preserves manual visibility', asyn
     [73, 73],
   ]);
 });
+
+test('Undo and Redo follow the order of committed edits and an unfinished ID', async ({ page }) => {
+  await openSheet(page);
+  const name = column(page, 'name').first();
+  const id = column(page, 'id').nth(1);
+  await name.fill('First');
+  await id.fill('Second');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(name).toHaveValue('Rule 0');
+  await expect(id).toHaveValue('B');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(name).toHaveValue('First');
+  await expect(id).toHaveValue('B');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(id).toHaveValue('Second');
+  const saved: typeof rules = parse(await saveMagmaFile(page));
+  expect(saved.find((r) => r.id === 'A')?.name).toBe('First');
+  expect(saved.find((r) => r.id === 'Second')?.name).toBe('Rule 1');
+});
+
+test('a rejected ID block keeps the rename, and copying pending IDs uses the preview', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page);
+  await selectTwo(page, 'id');
+  await page.keyboard.type('New');
+  await page.keyboard.press('ControlOrMeta+c');
+  expect((await page.evaluate(() => navigator.clipboard.readText())).trim().split(/\r?\n/)).toEqual(['New-A', 'New-B']);
+  await page.evaluate(() => navigator.clipboard.writeText('bad id\nnone\n'));
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(page.getByRole('dialog')).toContainText('Nothing pasted');
+  await button(page, 'OK').click();
+  const saved: typeof rules = parse(await saveMagmaFile(page));
+  expect(saved.filter((r) => r.level === 3).map((r) => r.id)).toEqual(['C', 'D', 'E', 'New-A', 'New-B']);
+});
+
+test('equivalent percentages and identical text leave Redo intact', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page);
+  await column(page, 'name').first().fill('Restore me');
+  await button(page, 'Undo').click();
+  for (const [field, text] of [
+    ['implementation', '1'],
+    ['implementation', '1%\n2%\n'],
+    ['description', 'Keep B'],
+  ] as const) {
+    const target = column(page, field).nth(field === 'description' ? 1 : 0);
+    await target.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(button(page, 'Redo')).toBeEnabled();
+    await expect(button(page, 'Undo')).toBeDisabled();
+  }
+  await button(page, 'Redo').click();
+  await expect(column(page, 'name').first()).toHaveValue('Restore me');
+});

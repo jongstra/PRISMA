@@ -12,6 +12,7 @@ import { formatCopiedCells, parseCopiedCells } from './copiedCells';
 import { readPastedValue } from './pastedValues';
 import { cellAt, type SheetGrid } from './sheetGrid';
 import { isMultiline, type UseCaseColumn } from './useCaseColumns';
+import type { useIdEditing } from './useIdEditing';
 import type { SheetSelection } from './useCellSelection';
 import { notifySheetChange, type SheetChanges } from './useSheetChanges';
 
@@ -23,7 +24,7 @@ export function useSheetClipboard(
   grid: SheetGrid,
   selection: SheetSelection,
   changes: SheetChanges,
-  clearIdDraft: () => void,
+  ids: ReturnType<typeof useIdEditing>,
 ) {
   const magma = magmaStore();
   const tactics = tacticsStore();
@@ -78,7 +79,9 @@ export function useSheetClipboard(
     event.preventDefault();
     const useCases = rowUids.map((uid) => magma.getUseCaseByUid(uid)!);
     const cells = useCases.map((useCase) =>
-      copiedColumns.map((column) => cellText(useCase, column, grid.childCounts.value)),
+      copiedColumns.map((column) =>
+        column.kind === 'id' ? ids.copiedId(useCase) : cellText(useCase, column, grid.childCounts.value),
+      ),
     );
     const textBlock = formatCopiedCells(cells);
     event.clipboardData.setData(CELLS, textBlock);
@@ -102,7 +105,7 @@ export function useSheetClipboard(
     if ('problem' in read) {
       Swal.fire({ icon: 'error', titleText: 'Nothing pasted', text: `${read.problem}.` });
     } else {
-      magma.clipboardEdit(`Paste ${column.title}`, () => changes.fillSelection(useCase, column, read.value));
+      changes.changeValue(useCase, column, read.value);
     }
   };
 
@@ -123,12 +126,12 @@ export function useSheetClipboard(
     const startRow = rows.findIndex((useCase) => useCase.uid === start.uid);
     const uids = rows.slice(startRow, startRow + body.length).map((useCase) => useCase.uid);
     const existing = uids.length;
-    const counts = grid.childCounts.value;
+    const incomingIds = new Set(startColumn.kind === 'id' ? body.map((row) => row[0]!.trim()) : []);
     const problems: string[] = [];
     let beyondLastColumn = 0;
     const changed = magma.clipboardEdit(`Paste ${rowsText} into ${tab}`, () => {
       while (uids.length < body.length) {
-        magma.addNewUseCase(levelOf(tab), tactics.domain);
+        magma.addNewUseCase(levelOf(tab), tactics.domain, incomingIds);
         uids.push(magma.useCases.at(-1)!.uid);
       }
 
@@ -153,10 +156,7 @@ export function useSheetClipboard(
               problems.push(`${read.problem} (${useCase.id}, ${column.title})`);
             } else {
               if (text !== '') populated.add(useCase.uid);
-              if (
-                cellText(useCase, column, counts) !== text ||
-                (column.kind === 'percentage' && text === '' && useCase[column.field] === null)
-              ) {
+              if (changes.differs(useCase, column, read.value)) {
                 Object.assign(updates, { [column.field]: read.value });
               }
             }
@@ -203,6 +203,7 @@ export function useSheetClipboard(
       if (problems.length) Swal.fire({ icon: 'error', titleText: 'Nothing pasted', text: leftOut });
       return;
     }
+    if (startColumn.kind === 'id') ids.clearIdDraft();
     selection.select(
       { uid: uids[0]!, field: startColumn.field },
       { uid: uids.at(-1)!, field: pastedColumns.at(-1)!.field },
@@ -241,7 +242,6 @@ export function useSheetClipboard(
     if (oneValue) {
       pasteOne(useCase, column, cells[0]![0]!);
     } else {
-      if (column.kind === 'id') clearIdDraft();
       pasteBlock(useCase, column, cells, format === CELLS);
     }
   };

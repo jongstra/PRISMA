@@ -11,7 +11,7 @@ import sys
 import pandas as pd
 from openpyxl.utils import get_column_letter
 
-from common import EXCEL_ERRORS, fraction_to_percentage, read_excel_sheets, save_to_yaml, split_rule
+from common import EXCEL_ERRORS, fraction_to_percentage, read_excel_sheets, save_to_yaml, split_rule, unique_techniques
 
 
 # Ignore calculated columns that PRISMA does not import, such as the Excel risk score.
@@ -165,7 +165,7 @@ def process_data_L3(df, domain):
         id_base = clean_text(row['Rule Identifier'])
         description = text_cell(row['Use Case Description'])
         parents = split_ids(row['L2 Use Case Identifier'])
-        techniques = [value.upper() for value in split_ids(row['ATT&CK techniques'])]
+        techniques = unique_techniques(split_ids(row['ATT&CK techniques']))
         data_source = clean_text(row.get('Log source type'))
 
         if not id_base and (empty_row(row, 'L3 UC') or unused_prompt(row)):

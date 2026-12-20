@@ -819,6 +819,15 @@ describe('UseCaseTable: pasting from a spreadsheet', () => {
     table.unmount();
   });
 
+  it('a rejected new row cannot reserve a pasted ID', async () => {
+    const { cell, magma, table } = await showTable('L3', true);
+    magma.renameUseCase(magma.useCasesOnLevel(3, domain)[0]!.uid, 'A');
+    await table.vm.$nextTick();
+    paste(cell(0, 'ID').find('textarea').element, 'L3-1\nbad id\n');
+    expect(magma.useCasesOnLevel(3, domain).map((row) => row.id)).toEqual(['L3-1']);
+    table.unmount();
+  });
+
   it('pastes IDs, and leaves out one that is already taken', async () => {
     const { cell, useCases, table } = await showThreeL3UseCases(true);
     const before = useCases().map((useCase) => useCase.id);

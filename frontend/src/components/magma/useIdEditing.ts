@@ -25,7 +25,11 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
   // with the typed value so clicking Save commits the same IDs as Enter.
   const idDraft = shallowRef<{ uid: string; text: string; preview: Map<string, string> } | null>(null);
   const idPreview = computed(() => idDraft.value?.preview ?? new Map<string, string>());
-  let undone: typeof idDraft.value = null;
+  let undone: {
+    draft: NonNullable<typeof idDraft.value>;
+    redoDepth: number;
+    range: typeof selection.range.value;
+  } | null = null;
   const clearIdDraft = () => {
     idDraft.value = null;
     undone = null;
@@ -87,13 +91,20 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
     if (action === 'undo' && idDraft.value?.uid === useCase.uid) {
       event.preventDefault();
       event.stopPropagation();
-      undone = idDraft.value;
+      undone = { draft: idDraft.value, redoDepth: magma.history.redo.length, range: selection.range.value };
       idDraft.value = null;
-    } else if (action === 'redo' && undone?.uid === useCase.uid) {
+    } else if (
+      action === 'redo' &&
+      undone?.draft.uid === useCase.uid &&
+      magma.history.redo.length === undone.redoDepth
+    ) {
       event.preventDefault();
       event.stopPropagation();
-      const { uid, text } = undone;
-      idDraft.value = { uid, text, preview: letteredPreview(uid, text.trim()) };
+      // Undo may have stepped past the draft into the sheet. Replay those older changes first.
+      const { draft, range } = undone;
+      if (range) selection.select(range.anchor, range.focus);
+      else selection.clear();
+      idDraft.value = draft;
       undone = null;
     } else if (event.key === 'Escape') {
       (event.target as HTMLTextAreaElement).value = useCase.id;
@@ -133,5 +144,6 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
     }
   };
 
-  return { clearIdDraft, idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase };
+  const copiedId = (row: UseCase) => idPreview.value.get(row.uid) ?? shownId(row);
+  return { copiedId, clearIdDraft, idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase };
 }

@@ -124,7 +124,7 @@ export const magmaStore = defineStore('magma', {
 
   actions: {
     // Adds an empty use case on a level of a domain, with the next free number on that level as its ID (L3-7).
-    addNewUseCase(level: number, domain: string) {
+    addNewUseCase(level: number, domain: string, incomingIds: ReadonlySet<string> = new Set()) {
       const reserved = this.reservedIds(domain);
       const prefix = `L${level}-`;
       let next = 1;
@@ -133,9 +133,9 @@ export const magmaStore = defineStore('magma', {
         const suffix = Number(id.slice(prefix.length));
         if (Number.isSafeInteger(suffix) && suffix < Number.MAX_SAFE_INTEGER) next = Math.max(next, suffix + 1);
       }
-      if (reserved.has(prefix + next)) {
+      if (reserved.has(prefix + next) || incomingIds.has(prefix + next)) {
         next = 1;
-        while (reserved.has(prefix + next)) next++;
+        while (reserved.has(prefix + next) || incomingIds.has(prefix + next)) next++;
       }
       const useCase: UseCase = {
         domain,

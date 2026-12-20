@@ -54,36 +54,41 @@ export function useSheetChanges(grid: SheetGrid, selection: SheetSelection) {
     });
   };
 
-  /** A change in a cell: recorded as an undo step, then made in the cell and in the other cells it goes to. */
-  const changeCells = (
-    useCase: UseCase,
-    column: UseCaseColumn,
-    change: (target: UseCase, column: UseCaseColumn) => void,
-  ) => {
-    const targets = changeTargets(useCase, column);
-    const titles = [...new Set(targets.map((target) => target.column.title))];
-    const rowCount = new Set(targets.map((target) => target.useCase.uid)).size;
-    const what = rowCount > 1 ? `${rowCount} use cases` : useCase.id;
-    magma.recordStep(`${listed(titles)} of ${what}`, `${useCase.uid}:${column.field}`);
-    magma.batchEdit(() => targets.forEach((target) => change(target.useCase, target.column)));
+  // Compare the values as the editor reads them. An unchanged paste must not consume Redo.
+  const differs = (row: UseCase, column: UseCaseColumn, value: CellValue) => {
+    if (column.kind === 'count') return false;
+    const current = row[column.field];
+    if (column.kind === 'percentage' && current != null && current !== '' && value !== '') {
+      return Number(current) !== Number(value);
+    }
+    if (column.kind === 'parent') {
+      return JSON.stringify(row.parentIds ?? ['none']) !== JSON.stringify(value);
+    }
+    return current !== value;
   };
 
-  /** Saves a value in a cell, without an undo step of its own. */
   const saveValue = (target: UseCase, column: UseCaseColumn, value: CellValue) => {
     magma.updateUseCase(target.uid, { [column.field]: value });
   };
 
-  /** A value chosen or pasted in a cell: a parent or technique from its search field, or the switch. */
-  const changeValue = (useCase: UseCase, column: UseCaseColumn, value: CellValue) => {
-    changeCells(useCase, column, (target, other) => saveValue(target, other, value));
+  /** Apply a value to the selected editable cells, turning line breaks into spaces for single-line fields. */
+  const changeValue = (useCase: UseCase, column: UseCaseColumn, value: CellValue, typing = false) => {
+    const targets = changeTargets(useCase, column).flatMap(({ useCase: row, column: other }) => {
+      const next = typeof value === 'string' && isSingleLine(other) ? oneLine(value) : value;
+      // Preserve unfinished decimal edits such as "1." while the user is still typing.
+      const changed = typing && other.kind === 'percentage' ? row[other.field] !== next : differs(row, other, next);
+      return changed ? [{ row, other, next }] : [];
+    });
+    if (!targets.length) return;
+    const titles = [...new Set(targets.map((target) => target.other.title))];
+    const rowCount = new Set(targets.map((target) => target.row.uid)).size;
+    const what = rowCount > 1 ? `${rowCount} use cases` : useCase.id;
+    magma.recordStep(`${listed(titles)} of ${what}`, typing ? `${useCase.uid}:${column.field}` : null);
+    magma.batchEdit(() => targets.forEach(({ row, other, next }) => saveValue(row, other, next)));
   };
 
-  /** A changed text, with its line breaks as spaces in a text of one line. */
   const onTextInput = (useCase: UseCase, column: UseCaseColumn, event: Event) => {
-    const text = typedText(column, event);
-    changeCells(useCase, column, (target, other) =>
-      saveValue(target, other, isSingleLine(other) ? oneLine(text) : text),
-    );
+    changeValue(useCase, column, typedText(column, event), true);
   };
 
   /**
@@ -98,11 +103,8 @@ export function useSheetChanges(grid: SheetGrid, selection: SheetSelection) {
       input.value = percentage;
       input.setSelectionRange(Math.max(cursor, 0), Math.max(cursor, 0));
     }
-    changeValue(useCase, column, percentage);
+    changeValue(useCase, column, percentage, true);
   };
 
-  const fillSelection = (useCase: UseCase, column: UseCaseColumn, value: CellValue) => {
-    for (const target of changeTargets(useCase, column)) saveValue(target.useCase, target.column, value);
-  };
-  return { changeValue, saveValue, fillSelection, onTextInput, onPercentageInput };
+  return { changeValue, saveValue, differs, onTextInput, onPercentageInput };
 }
