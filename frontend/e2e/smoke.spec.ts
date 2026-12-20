@@ -3,25 +3,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { parse, stringify } from 'yaml';
+import { checkBrowserErrors, loadMagmaFile, saveMagmaFile } from './app';
+
+checkBrowserErrors();
 
 const EXAMPLES = '../examples';
-
-// Every test fails on an error in the browser console. Warnings are shown, but do not fail the test.
-let consoleErrors: string[];
-test.beforeEach(({ page }) => {
-  consoleErrors = [];
-  page.on('pageerror', (error) => consoleErrors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') {
-      consoleErrors.push(message.text());
-    } else if (message.type() === 'warning') {
-      console.log(`Console warning: ${message.text()}`);
-    }
-  });
-});
-test.afterEach(() => {
-  expect(consoleErrors, 'errors in the browser console').toEqual([]);
-});
 
 // Opens the app and waits until the ATT&CK data is loaded (the matrix shows), as a user would before loading a file.
 async function openApp(page: Page) {
@@ -42,22 +28,6 @@ const sheetIds = (page: Page) =>
   page
     .locator('table.fixed-table tbody textarea')
     .evaluateAll((fields) => fields.map((field) => (field as HTMLTextAreaElement).value));
-
-async function loadMagmaFile(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer }) {
-  await page.locator('#importYamlFile').setInputFiles(file);
-  await expect(message(page, 'MaGMa file loaded:')).toBeVisible();
-}
-
-async function saveMagmaFile(page: Page): Promise<string> {
-  const download = page.waitForEvent('download');
-  await page.getByText('Save MaGMa YAML').click();
-  const stream = await (await download).createReadStream();
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream) {
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
 
 test('the DeTT&CT page shows the matrix and colours it after loading a DeTT&CT file', async ({ page }) => {
   await openApp(page);

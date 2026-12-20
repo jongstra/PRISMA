@@ -11,9 +11,13 @@ import { canChange, cellText, emptyValue } from './cellRules';
 import { formatCopiedCells, parseCopiedCells } from './copiedCells';
 import { readPastedValue } from './pastedValues';
 import { cellAt, type SheetGrid } from './sheetGrid';
-import type { UseCaseColumn } from './useCaseColumns';
+import { isMultiline, type UseCaseColumn } from './useCaseColumns';
 import type { SheetSelection } from './useCellSelection';
 import { notifySheetChange, type SheetChanges } from './useSheetChanges';
+
+// The text/plain version remains usable by spreadsheets. The extra format distinguishes a copied
+// column from ordinary text with line breaks when pasting into a description.
+const TSV = 'text/tab-separated-values';
 
 export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, changes: SheetChanges) {
   const magma = magmaStore();
@@ -69,7 +73,9 @@ export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, ch
     const cells = useCases.map((useCase) =>
       copiedColumns.map((column) => cellText(useCase, column, grid.childCounts.value)),
     );
-    event.clipboardData?.setData('text/plain', formatCopiedCells(cells));
+    const textBlock = formatCopiedCells(cells);
+    event.clipboardData?.setData(TSV, textBlock);
+    event.clipboardData?.setData('text/plain', textBlock);
     const cut = event.type === 'cut';
     if (cut) {
       magma.batchEdit(() => emptyCells(useCases, copiedColumns));
@@ -169,21 +175,39 @@ export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, ch
     notifySheetChange(title, problems.length > 0 ? leftOut : undefined);
   };
 
-  /**
-   * Pasting cells into the cell with the cursor. One value in a text or percentage field is typed by the browser as usual
-   * (and goes to a selection from there); in a search field or switch it is chosen (pasteOne). Several cells go in as a
-   * block (pasteBlock).
-   */
   const onPaste = (event: ClipboardEvent) => {
     const at = cellAt(event);
-    if (!at) {
-      return; // outside the cells, or in an open search field: the browser pastes as usual
-    }
+    const clipboard = event.clipboardData;
+    if (!at || !clipboard) return;
     const useCase = magma.getUseCaseByUid(at.cell.uid);
     const column = grid.columnOf.value.get(at.cell.field);
-    const cells = parseCopiedCells(event.clipboardData?.getData('text/plain') ?? '');
+    if (!useCase || !column) return;
+
+    const tsv = clipboard.types?.includes(TSV);
+    const table = tsv || /<table[\s>]/i.test(clipboard.getData('text/html'));
+    const text = clipboard.getData(tsv ? TSV : 'text/plain');
+    const field = at.target;
+    // Keep prose in its description. A table or tab-delimited block can still be pasted into the grid.
+    if (
+      isMultiline(column) &&
+      !table &&
+      field instanceof HTMLTextAreaElement &&
+      (field.selectionStart !== field.selectionEnd || !text.includes('\t'))
+    )
+      return;
+    const cells = parseCopiedCells(text);
+    if (!cells.length) return;
     const oneValue = cells.length === 1 && cells[0]!.length === 1;
-    if (!useCase || !column || cells.length === 0 || (oneValue && at.target.matches('textarea, input[type="text"]'))) {
+    if (
+      oneValue &&
+      (field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && field.type === 'text'))
+    ) {
+      // Preserve the caret and selected text. Only decode spreadsheet quoting and row separators here.
+      const value = cells[0]![0]!;
+      if (value === text || (!table && !/[\r\n\t]/.test(text))) return;
+      event.preventDefault();
+      field.setRangeText(value, field.selectionStart!, field.selectionEnd!, 'end');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
       return;
     }
     event.preventDefault();

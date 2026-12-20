@@ -3,7 +3,7 @@
 // mouse enters a second cell. As in a spreadsheet, a selection has one active cell with the cursor (see focusCell): the
 // cell where it started, and then the selected cell that is pressed. A click in a selected cell keeps the selection, so
 // a search field or switch there changes all selected cells; a click elsewhere in the sheet, a click outside it, moving
-// the cursor out of it with the keyboard, or Esc ends it. Only the given columns can be selected (the ID column cannot).
+// the cursor out of it with the keyboard, or Esc ends it. Only the given columns can be selected.
 // See cellSelection.ts.
 import { computed, onMounted, onUnmounted, ref, type Ref } from 'vue';
 import {
@@ -166,6 +166,7 @@ export function useCellSelection(rowUids: Ref<string[]>, fields: Ref<string[]>, 
   });
 
   return {
+    active,
     rows,
     columns,
     bottomLeft,

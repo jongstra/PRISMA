@@ -25,6 +25,36 @@ def test_the_template_gives_the_example_file(tmp_path):
     assert output.read_text() == (ROOT / 'examples' / 'magma' / 'template.yaml').read_text()
 
 
+@pytest.mark.parametrize("gap", [8, 12])
+def test_blank_rows_do_not_end_the_business_risk_list(tmp_path, gap):
+    book = load_workbook(TEMPLATE)
+    sheet = book['L1 UC']
+    expected = [sheet[f'C{i}'].value for i in range(7, 15) if i != gap]
+    for cell in sheet[gap]:
+        if cell.value is not None:
+            cell.value = None
+    source, output = tmp_path / 'gap.xlsx', tmp_path / 'risks.yaml'
+    book.save(source)
+    magma_excel.convert(source, output, DOMAIN)
+    rows = yaml.safe_load(output.read_text())
+    assert [row['id'] for row in rows if row['level'] == 1] == expected
+
+
+def test_a_populated_risk_without_an_id_reports_the_row_and_preserves_output(tmp_path):
+    book = load_workbook(TEMPLATE)
+    sheet = book['L1 UC']
+    sheet['C8'].value = None
+    sheet['N15'] = 0  # Zero is a supplied impact, even without a name.
+    source, output = tmp_path / 'missing-id.xlsx', tmp_path / 'previous.yaml'
+    book.save(source)
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match='L1 UC') as error:
+        magma_excel.convert(source, output, DOMAIN)
+    for row in (8, 15):
+        assert f'row {row}: it has no identifier' in str(error.value)
+    assert output.read_text() == 'existing data'
+
+
 def test_native_excel_errors_stop_conversion_before_values_are_lost(tmp_path):
     book = load_workbook(TEMPLATE)
     sheet = book['L3 UC']

@@ -4,7 +4,7 @@
 // letteredIds.ts). The other selected IDs show what they will become. Esc puts the old IDs back.
 
 import Swal from 'sweetalert2';
-import { computed, ref, type Ref } from 'vue';
+import { computed, shallowRef, type Ref } from 'vue';
 import { letteredIds } from '@/domain/magma/letteredIds';
 import { magmaStore } from '@/stores/magma';
 import type { UseCase } from '@/domain/magma/useCase';
@@ -19,17 +19,18 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
   const magma = magmaStore();
   const tactics = tacticsStore();
 
-  const idDraft = ref<{ uid: string; text: string } | null>(null);
+  // A mousedown elsewhere clears the selection before the browser commits the ID. Keep the exact preview
+  // with the typed value so clicking Save commits the same IDs as Enter.
+  const idDraft = shallowRef<{ uid: string; text: string; preview: Map<string, string> } | null>(null);
+  const idPreview = computed(() => idDraft.value?.preview ?? new Map<string, string>());
   const clearIdDraft = () => {
     idDraft.value = null;
   };
 
   /** The lettered IDs a base typed in a selected ID gives the selected rows, by uid; empty when it gives none. */
-  const idPreview = computed(() => {
-    const draft = idDraft.value;
-    const base = draft?.text.trim() ?? '';
+  const letteredPreview = (uid: string, base: string) => {
     const idSelected = selection.columns.value.some((field) => grid.columnOf.value.get(field)?.kind === 'id');
-    if (!draft || !idSelected || !selection.rows.value.includes(draft.uid) || /^$|[\s,]/.test(base)) {
+    if (!idSelected || !selection.rows.value.includes(uid) || /^$|[\s,]/.test(base)) {
       return new Map<string, string>();
     }
     const renamed = renamable.value;
@@ -40,7 +41,7 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
     for (const row of renamed) reserved.delete(row.id);
     const ids = letteredIds(base, renamed.length, [...reserved]);
     return new Map(renamed.map((useCase, index) => [useCase.uid, ids[index]!]));
-  });
+  };
 
   /** The new ID a selected ID cell shows while a base is typed in another one, or null. */
   const previewId = (useCase: UseCase) =>
@@ -55,7 +56,8 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
 
   /** A typed ID is only renamed when the field is left (see renameUseCase). */
   const onIdInput = (useCase: UseCase, column: UseCaseColumn, event: Event) => {
-    idDraft.value = { uid: useCase.uid, text: typedText(column, event) };
+    const text = typedText(column, event);
+    idDraft.value = { uid: useCase.uid, text, preview: letteredPreview(useCase.uid, text.trim()) };
   };
 
   /** Enter ends editing, as in a text of one line; Esc puts the old ID back (and the old IDs of a selection). */
@@ -73,6 +75,9 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
    * current ID again.
    */
   const renameUseCase = (useCase: UseCase, event: Event) => {
+    // Programmatic clipboard insertions and a typed base equal to the old ID can blur without a change event.
+    // The first event consumes the draft so a subsequent blur cannot rename the same selection twice.
+    if (idDraft.value?.uid !== useCase.uid) return;
     const field = event.target as HTMLTextAreaElement;
     const lettered = [...idPreview.value].map(([uid, id]) => ({ uid, id }));
     clearIdDraft();
@@ -95,5 +100,5 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
     }
   };
 
-  return { idPreview, previewId, shownId, clearIdDraft, onIdInput, onIdKeydown, renameUseCase };
+  return { idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase };
 }

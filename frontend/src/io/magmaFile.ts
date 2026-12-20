@@ -34,6 +34,9 @@ export function magmaFileDomains(useCases: UseCaseFromFile[]): string[] {
 
 // The use cases as a MaGMa file.
 export function writeMagmaFile(useCases: UseCase[]): string {
+  if (!magmaFileDomains(useCases).length) {
+    throw new Error('No use cases to save. Add or load a use case in any domain first.');
+  }
   // Pasting, picking a parent or renaming an ID can close a loop through a previously missing parent.
   const cycle = findParentCycles(useCases).entries().next().value;
   if (cycle) {

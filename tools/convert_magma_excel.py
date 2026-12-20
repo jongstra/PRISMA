@@ -63,15 +63,18 @@ def process_data_L1(df, domain):
     df = df.loc[header_index + 1:].set_axis([' '.join(str(header).split()) for header in df.loc[header_index]], axis=1)
 
     usecases = []
-
+    problems = []
     for index, row in df.iterrows():
         id = clean_text(row['L1 Use Case Identifier'])
-        if id in ('IN', 'THR'):  # PRISMA already has the Cumulative IN and THROUGH use cases.
+        if id == 'Overall Performance':  # The template's next section starts here.
+            break
+        if id in ('IN', 'THR'):
             continue
-        if id == '':
-            if usecases:  # The list of business risks ends at the first row without an ID.
-                break
-            continue  # Rows without an ID above the business risks are section headers.
+        if not id:
+            # Empty rows and section headings have no values in the imported columns.
+            if any(clean_text(row[column]) for column in INPUT_COLUMNS['L1 UC']):
+                problems.append(f'row {index + 2}: it has no identifier')
+            continue
 
         usecase = {
             'domain': domain,
@@ -89,6 +92,7 @@ def process_data_L1(df, domain):
 
         usecases.append(usecase)
 
+    raise_for_problems('L1 UC', problems)
     return usecases
 
 

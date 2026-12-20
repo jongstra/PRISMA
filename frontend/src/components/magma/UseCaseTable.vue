@@ -2,7 +2,7 @@
 // The L1, L2 or L3 sheet of the MaGMa page (the active tab): one row per use case of the current domain, with a button
 // to add a use case. The columns and how their cells behave are in useCaseColumns.ts and cellRules.ts; the cursor, the
 // keys, changes, IDs, copy and paste, and deleting are in the use… composables and sheetKeys.ts next to this file.
-import { computed, nextTick, ref, toRef, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, toRef, watch } from 'vue';
 import { magmaStore } from '@/stores/magma';
 import { levelOf, type SheetLevel } from '@/stores/magmaTabs';
 import type { UseCase } from '@/domain/magma/useCase';
@@ -16,7 +16,7 @@ import OptionPicker from './OptionPicker.vue';
 import { searchTechniques } from './optionSearch';
 import { USE_CASE_COLUMNS, isMultiline, type CalculatedField, type UseCaseColumn } from './useCaseColumns';
 import { cellState, cellText, countIds, indexIds, isLocked, sortValue } from './cellRules';
-import { nextSort, sortedRows, type SortValue } from './useCaseSort';
+import { nextSort, sortedRows } from './useCaseSort';
 import { frozenLefts, frozenWidth } from './frozenColumns';
 import type { Cell } from './cellSelection';
 import type { SheetGrid } from './sheetGrid';
@@ -53,9 +53,8 @@ const sheetWidth = computed(
 );
 const useCases = computed(() => magma.useCasesOnLevel(level.value, tactics.domain));
 
-// Sorting by a column (a click on its header): only the order on the screen changes, not the order of the use cases or
-// the file. IN and THR stay on top of L1. A row stays in its place while it is being edited (it is sorted by the value it
-// had when the editing started), so it does not jump away while typing; it moves when it is left.
+// Keep the displayed order throughout an edit or selection. Sorting on a recalculated value such as Weight
+// can otherwise move unrelated rows between the selection endpoints while the user is still typing.
 const sort = computed(() => magma.sheetSorts[props.sheet] ?? null);
 const sortColumn = computed(() => (sort.value && columnOf.value.get(sort.value.field)) || null);
 const toggleSort = (field: string) => {
@@ -63,17 +62,12 @@ const toggleSort = (field: string) => {
 };
 const ariaSort = (field: string) => (sort.value?.field === field ? sort.value.direction : 'none');
 
-const editing = ref<{ uid: string; value: SortValue } | null>(null);
-const startEditing = (useCase: UseCase) => {
-  if (editing.value?.uid !== useCase.uid) {
-    const column = sortColumn.value;
-    editing.value = { uid: useCase.uid, value: column ? sortValue(useCase, column, childCounts.value) : null };
-  }
-};
+const editing = ref(false);
+const heldOrder = shallowRef<Map<string, number>>();
 const stopEditing = (event: FocusEvent) => {
   const row = event.currentTarget as HTMLElement;
   if (!(event.relatedTarget instanceof Node && row.contains(event.relatedTarget))) {
-    editing.value = null;
+    editing.value = false;
     magma.endStepGroup(); // typing in the row ends: a next change makes a new undo step
   }
 };
@@ -83,11 +77,16 @@ const rows = computed(() => {
   if (!column) {
     return useCases.value;
   }
+  const order = heldOrder.value;
+  if (order) {
+    // Look up live rows by UID so Undo and Redo work. New rows from a paste follow the original rows.
+    const rank = (row: UseCase) => order.get(row.uid) ?? order.size;
+    return useCases.value.slice().sort((a, b) => rank(a) - rank(b));
+  }
   return sortedRows(
     useCases.value,
     sort.value,
-    (useCase) =>
-      editing.value?.uid === useCase.uid ? editing.value.value : sortValue(useCase, column, childCounts.value),
+    (useCase) => sortValue(useCase, column, childCounts.value),
     (useCase) => !!useCase.permanent,
   );
 });
@@ -110,7 +109,21 @@ const selection = useCellSelection(
   focus.focusCell,
 );
 const { bottomLeft, dragging, cellClasses, onCellMousedown, onCellMouseenter } = selection;
-watch([() => props.sheet, () => tactics.domain, sort], selection.clear);
+watch([sheet, () => tactics.domain, sort], () => {
+  editing.value = false;
+  selection.clear();
+  heldOrder.value = undefined;
+});
+watch(
+  [editing, selection.active],
+  ([focused, selected]) => {
+    if (!focused && !selected) heldOrder.value = undefined;
+    else if (sort.value && !heldOrder.value) {
+      heldOrder.value = new Map(rows.value.map((row, index) => [row.uid, index]));
+    }
+  },
+  { flush: 'sync' },
+);
 const cellFocused = (cell: Cell) => {
   focus.rememberField(cell);
   selection.onCellFocusin(cell);
@@ -127,7 +140,7 @@ const deletableSelected = computed(() =>
 const onSheetKeydown = sheetKeydown(grid, selection, focus);
 const changes = useSheetChanges(grid, selection);
 const { changeValue, onTextInput, onPercentageInput } = changes;
-const { idPreview, previewId, shownId, clearIdDraft, onIdInput, onIdKeydown, renameUseCase } = useIdEditing(
+const { idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase } = useIdEditing(
   grid,
   selection,
   deletableSelected,
@@ -324,7 +337,7 @@ const parentLevelUseCases = computed(() => {
             v-for="useCase in rows"
             :key="useCase.uid"
             :class="{ 'delete-marked': markedForDelete(useCase) }"
-            @focusin="startEditing(useCase)"
+            @focusin="editing = true"
             @focusout="stopEditing"
           >
             <!-- Remove-use-case buttons; IN and THR cannot be deleted. -->
@@ -381,7 +394,7 @@ const parentLevelUseCases = computed(() => {
                   :value="shownId(useCase)"
                   :class="{ 'id-preview': previewId(useCase) !== null }"
                   @keydown="(event) => onIdKeydown(useCase, column, event)"
-                  @blur="clearIdDraft"
+                  @blur="(event) => renameUseCase(useCase, event)"
                   @input="(event) => onIdInput(useCase, column, event)"
                   @change="(event) => renameUseCase(useCase, event)"
                   data-field="id"

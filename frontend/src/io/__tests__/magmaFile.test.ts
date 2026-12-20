@@ -16,6 +16,20 @@ describe('magmaFile', () => {
     );
   });
 
+  it('refuses to write an empty workspace, including one with only the built-in cases', () => {
+    const permanent = {
+      domain: 'enterprise-attack',
+      level: 1,
+      id: 'IN',
+      uid: 'x',
+      name: '',
+      description: '',
+      permanent: true,
+    };
+    expect(() => writeMagmaFile([])).toThrow('No use cases to save');
+    expect(() => writeMagmaFile([permanent])).toThrow('No use cases to save');
+  });
+
   it('lists the domains a file has use cases for, in the usual order, without the permanent IN and THR use cases', () => {
     const useCases = [
       { domain: 'ics-attack' },
