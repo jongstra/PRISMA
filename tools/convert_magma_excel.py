@@ -145,11 +145,10 @@ def process_data_L3(df, domain):
         techniques = split_ids(row['ATT&CK techniques'])
         data_source = clean_text(row.get('Log source type'))
 
-        # Skip empty rows and the template's placeholder row (text in square brackets, such as "[ADD NAME HERE]"),
-        # and collect the rows that cannot be converted (index + 2 is the row number in Excel).
+        # Brackets are valid in real rule names. Only the unused template prompt is a placeholder.
         if id_base == '' and name_base == '' and not techniques:
             continue
-        if name_base.startswith('[') and name_base.endswith(']'):
+        if not id_base and name_base == '[ADD NAME HERE]':
             continue
         problem = row_problem(id_base, parents + techniques)
         if problem:
@@ -200,7 +199,12 @@ def convert(input_file, output_file, domain='enterprise-attack'):
     L2_usecases = process_data_L2(df['L2 UC'], domain)
     L3_usecases = process_data_L3(df['L3 UC'], domain)
     
-    # Save the YAML entries to a file.
+    unlinked = sum(not row['parentIds'] for row in L2_usecases)
+    if unlinked:
+        print(f"Warning: {unlinked} L2 use case{'s' if unlinked != 1 else ''} without an L1 parent. "
+              "If the parent IDs come from formulas, recalculate and save the workbook before converting it.",
+              file=sys.stderr)
+
     save_to_yaml(L1_usecases + L2_usecases + L3_usecases, output_file)
     
     print(f"Data successfully converted and saved to {output_file}: {len(L1_usecases)} L1, {len(L2_usecases)} L2 and {len(L3_usecases)} L3 use cases.")

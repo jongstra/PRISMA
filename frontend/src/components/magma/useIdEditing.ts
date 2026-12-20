@@ -4,12 +4,13 @@
 // letteredIds.ts). The other selected IDs show what they will become. Esc puts the old IDs back.
 
 import Swal from 'sweetalert2';
-import { computed, shallowRef, type Ref } from 'vue';
+import { computed, shallowRef, watch, type Ref } from 'vue';
 import { letteredIds } from '@/domain/magma/letteredIds';
 import { magmaStore } from '@/stores/magma';
 import type { UseCase } from '@/domain/magma/useCase';
 import { tacticsStore } from '@/stores/tactics';
 import type { SheetGrid } from './sheetGrid';
+import { undoKey } from './undoKeys';
 import { onTextKeydown, typedText } from './textFields';
 import type { UseCaseColumn } from './useCaseColumns';
 import type { SheetSelection } from './useCellSelection';
@@ -43,6 +44,19 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
     return new Map(renamed.map((useCase, index) => [useCase.uid, ids[index]!]));
   };
 
+  // Resizing changes the targets, even when the selection shrinks back to one cell. Clearing it or
+  // starting a different selection on mousedown must retain the last preview until blur.
+  watch(
+    selection.range,
+    (range, previous) => {
+      const draft = idDraft.value;
+      if (draft && range && (selection.active.value || range.anchor === previous?.anchor)) {
+        idDraft.value = { ...draft, preview: letteredPreview(draft.uid, draft.text.trim()) };
+      }
+    },
+    { flush: 'sync' },
+  );
+
   /** The new ID a selected ID cell shows while a base is typed in another one, or null. */
   const previewId = (useCase: UseCase) =>
     useCase.uid !== idDraft.value?.uid ? (idPreview.value.get(useCase.uid) ?? null) : null;
@@ -57,13 +71,22 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
   /** A typed ID is only renamed when the field is left (see renameUseCase). */
   const onIdInput = (useCase: UseCase, column: UseCaseColumn, event: Event) => {
     const text = typedText(column, event);
+    if ((event as InputEvent).inputType === 'historyUndo' && text === useCase.id) {
+      clearIdDraft();
+      return;
+    }
     idDraft.value = { uid: useCase.uid, text, preview: letteredPreview(useCase.uid, text.trim()) };
   };
 
   /** Enter ends editing, as in a text of one line; Esc puts the old ID back (and the old IDs of a selection). */
   const onIdKeydown = (useCase: UseCase, column: UseCaseColumn, event: KeyboardEvent) => {
     onTextKeydown(column, event);
-    if (event.key === 'Escape') {
+    // Replacing an ID with the same base changes the preview but gives the browser no text change to undo.
+    if (undoKey(event) === 'undo' && idPreview.value.size && idDraft.value?.text === useCase.id) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearIdDraft();
+    } else if (event.key === 'Escape') {
       (event.target as HTMLTextAreaElement).value = useCase.id;
       clearIdDraft();
     }
@@ -100,5 +123,5 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
     }
   };
 
-  return { idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase };
+  return { clearIdDraft, idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase };
 }

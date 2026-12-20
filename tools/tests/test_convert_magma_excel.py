@@ -27,7 +27,7 @@ def test_the_template_gives_the_example_file(tmp_path):
 
 @pytest.mark.parametrize("gap", [8, 12])
 def test_blank_rows_do_not_end_the_business_risk_list(tmp_path, gap):
-    book = load_workbook(TEMPLATE)
+    book = load_workbook(TEMPLATE, data_only=True)
     sheet = book['L1 UC']
     expected = [sheet[f'C{i}'].value for i in range(7, 15) if i != gap]
     for cell in sheet[gap]:
@@ -38,10 +38,21 @@ def test_blank_rows_do_not_end_the_business_risk_list(tmp_path, gap):
     magma_excel.convert(source, output, DOMAIN)
     rows = yaml.safe_load(output.read_text())
     assert [row['id'] for row in rows if row['level'] == 1] == expected
+    template = yaml.safe_load((ROOT / 'examples' / 'magma' / 'template.yaml').read_text())
+    assert [row for row in rows if row['level'] == 2] == [row for row in template if row['level'] == 2]
+
+
+def test_missing_formula_results_warn_about_unlinked_cases(tmp_path, capsys):
+    source, output = tmp_path / 'uncalculated.xlsx', tmp_path / 'risks.yaml'
+    load_workbook(TEMPLATE).save(source)  # openpyxl writes the formulas without cached results.
+    magma_excel.convert(source, output, DOMAIN)
+    warning = capsys.readouterr().err
+    assert '38 L2 use cases without an L1 parent' in warning
+    assert 'recalculate' in warning
 
 
 def test_a_populated_risk_without_an_id_reports_the_row_and_preserves_output(tmp_path):
-    book = load_workbook(TEMPLATE)
+    book = load_workbook(TEMPLATE, data_only=True)
     sheet = book['L1 UC']
     sheet['C8'].value = None
     sheet['N15'] = 0  # Zero is a supplied impact, even without a name.
@@ -56,7 +67,7 @@ def test_a_populated_risk_without_an_id_reports_the_row_and_preserves_output(tmp
 
 
 def test_native_excel_errors_stop_conversion_before_values_are_lost(tmp_path):
-    book = load_workbook(TEMPLATE)
+    book = load_workbook(TEMPLATE, data_only=True)
     sheet = book['L3 UC']
     sheet['E3'], sheet['I3'], sheet['P3'] = '#N/A', '#REF!', '#DIV/0!'
     source = tmp_path / 'errors.xlsx'
@@ -72,7 +83,7 @@ def test_native_excel_errors_stop_conversion_before_values_are_lost(tmp_path):
 
 
 def test_text_ids_and_parent_references_survive_excel_and_yaml(tmp_path):
-    book = load_workbook(TEMPLATE)
+    book = load_workbook(TEMPLATE, data_only=True)
     sheet = book['L3 UC']
     identifiers = ['007', '7', '008', '1e10', '1.e3', '-.5', '+.5', '0o777']
     for i, identifier in enumerate(identifiers, 3):
@@ -93,7 +104,7 @@ def test_text_ids_and_parent_references_survive_excel_and_yaml(tmp_path):
 
 
 def test_a_split_rule_cannot_take_another_rules_id(tmp_path):
-    book = load_workbook(TEMPLATE)
+    book = load_workbook(TEMPLATE, data_only=True)
     sheet = book['L3 UC']
     sheet['F3'], sheet['G3'], sheet['I3'] = 'R', 'Two techniques', 'T1059, T1105'
     sheet['F4'], sheet['G4'], sheet['I4'] = 'RA', 'Another rule', 'T1498'
@@ -133,11 +144,13 @@ def test_L3_rows_that_are_easy_to_get_wrong(sheets):
     extra_rows = pd.DataFrame([
         {'Rule Identifier': ' CHECK-1 ', 'Technical Use Case Name': 'No technique', 'L2 Use Case Identifier': 'THR-DIS', 'Log source type': ' Firewall '},
         {'Rule Identifier': 'CHECK-2', 'Technical Use Case Name': 'Two techniques', 'L2 Use Case Identifier': ' THR-EXE ', 'ATT&CK techniques': 'T1059, T1105'},
+        {'Rule Identifier': 'CHECK-3', 'Technical Use Case Name': '[Cloud audit]'},
         {'Technical Use Case Name': '[ADD NAME HERE]', 'Use Case Description': '[ADD DESCRIPTION HERE]', 'ATT&CK techniques': '[ADD TECHNIQUE HERE]'},
         {},
     ])
     L3_usecases = {usecase['id']: usecase for usecase in magma_excel.process_data_L3(pd.concat([sheets['L3 UC'], extra_rows], ignore_index=True), DOMAIN)}
-    assert len(L3_usecases) == 3  # the template has no L3 use cases
+    assert len(L3_usecases) == 4  # the template has no L3 use cases
+    assert L3_usecases['CHECK-3']['name'] == '[Cloud audit]'
     assert (L3_usecases['CHECK-1']['attackTechniqueId'], L3_usecases['CHECK-1']['dataSource']) == ('none', 'Firewall')
     split = [(L3_usecases[id]['attackTechniqueId'], L3_usecases[id]['parentIds']) for id in ('CHECK-2A', 'CHECK-2B')]
     assert split == [('T1059', ['THR-EXE']), ('T1105', ['THR-EXE'])]

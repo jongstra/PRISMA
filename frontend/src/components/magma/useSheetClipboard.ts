@@ -15,11 +15,16 @@ import { isMultiline, type UseCaseColumn } from './useCaseColumns';
 import type { SheetSelection } from './useCellSelection';
 import { notifySheetChange, type SheetChanges } from './useSheetChanges';
 
-// The text/plain version remains usable by spreadsheets. The extra format distinguishes a copied
-// column from ordinary text with line breaks when pasting into a description.
+// PRISMA copies data rows only. Spreadsheets can use the same content as plain text.
+const CELLS = 'application/x-prisma-cells';
 const TSV = 'text/tab-separated-values';
 
-export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, changes: SheetChanges) {
+export function useSheetClipboard(
+  grid: SheetGrid,
+  selection: SheetSelection,
+  changes: SheetChanges,
+  clearIdDraft: () => void,
+) {
   const magma = magmaStore();
   const tactics = tacticsStore();
   const techniqueIds = computed(() => new Set(tactics.techniqueOptions.map((option) => option.id)));
@@ -74,7 +79,7 @@ export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, ch
       copiedColumns.map((column) => cellText(useCase, column, grid.childCounts.value)),
     );
     const textBlock = formatCopiedCells(cells);
-    event.clipboardData?.setData(TSV, textBlock);
+    event.clipboardData?.setData(CELLS, textBlock);
     event.clipboardData?.setData('text/plain', textBlock);
     const cut = event.type === 'cut';
     if (cut) {
@@ -100,11 +105,11 @@ export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, ch
   // step. Rows below the last get new use cases. Calculated and locked cells are skipped, and a first row with the column
   // titles is left out. A value that does not fit its column (see pastedValues.ts) is left out, and the message lists
   // it. The pasted cells are selected.
-  const pasteBlock = (start: UseCase, startColumn: UseCaseColumn, cells: string[][]) => {
+  const pasteBlock = (start: UseCase, startColumn: UseCaseColumn, cells: string[][], internal: boolean) => {
     const sheetColumns = grid.columns.value.slice(grid.columns.value.indexOf(startColumn));
     const isTitleRow = (row: string[]) =>
       row.every((text, index) => text.trim().toLowerCase() === sheetColumns[index]?.title.toLowerCase());
-    const body = cells.length > 1 && isTitleRow(cells[0]!) ? cells.slice(1) : cells;
+    const body = !internal && cells.length > 1 && isTitleRow(cells[0]!) ? cells.slice(1) : cells;
     const pastedColumns = sheetColumns.slice(0, Math.max(...body.map((row) => row.length)));
     const tab = grid.sheet.value;
     const rowsText = `${body.length} row${body.length > 1 ? 's' : ''}`;
@@ -183,18 +188,12 @@ export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, ch
     const column = grid.columnOf.value.get(at.cell.field);
     if (!useCase || !column) return;
 
-    const tsv = clipboard.types?.includes(TSV);
-    const table = tsv || /<table[\s>]/i.test(clipboard.getData('text/html'));
-    const text = clipboard.getData(tsv ? TSV : 'text/plain');
+    const format = clipboard.types?.includes(CELLS) ? CELLS : clipboard.types?.includes(TSV) ? TSV : 'text/plain';
+    const table = format !== 'text/plain' || /<table[\s>]/i.test(clipboard.getData('text/html'));
+    // Tabs and line breaks in prose belong to the description, even when pasted at the caret.
+    if (isMultiline(column) && !table) return;
     const field = at.target;
-    // Keep prose in its description. A table or tab-delimited block can still be pasted into the grid.
-    if (
-      isMultiline(column) &&
-      !table &&
-      field instanceof HTMLTextAreaElement &&
-      (field.selectionStart !== field.selectionEnd || !text.includes('\t'))
-    )
-      return;
+    const text = clipboard.getData(format);
     const cells = parseCopiedCells(text);
     if (!cells.length) return;
     const oneValue = cells.length === 1 && cells[0]!.length === 1;
@@ -214,7 +213,8 @@ export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, ch
     if (oneValue) {
       pasteOne(useCase, column, cells[0]![0]!);
     } else {
-      magma.batchEdit(() => pasteBlock(useCase, column, cells));
+      if (column.kind === 'id') clearIdDraft();
+      magma.batchEdit(() => pasteBlock(useCase, column, cells, format === CELLS));
     }
   };
 

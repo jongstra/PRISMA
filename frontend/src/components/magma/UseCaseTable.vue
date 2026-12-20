@@ -140,12 +140,12 @@ const deletableSelected = computed(() =>
 const onSheetKeydown = sheetKeydown(grid, selection, focus);
 const changes = useSheetChanges(grid, selection);
 const { changeValue, onTextInput, onPercentageInput } = changes;
-const { idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase } = useIdEditing(
+const { clearIdDraft, idPreview, previewId, shownId, onIdInput, onIdKeydown, renameUseCase } = useIdEditing(
   grid,
   selection,
   deletableSelected,
 );
-const { copiedNote, onCopyOrCut, onPaste } = useSheetClipboard(grid, selection, changes);
+const { copiedNote, onCopyOrCut, onPaste } = useSheetClipboard(grid, selection, changes, clearIdDraft);
 const { markForDelete, markedForDelete, deleteUseCases, confirmRemoveUseCaseLevel } = useSheetDelete(
   grid,
   selection,
@@ -399,6 +399,7 @@ const parentLevelUseCases = computed(() => {
                   @change="(event) => renameUseCase(useCase, event)"
                   data-field="id"
                   :data-saved="useCase.id"
+                  :data-bulk-rename="idPreview.has(useCase.uid) || undefined"
                   :disabled="isLocked(useCase, column)"
                 ></textarea>
                 <textarea

@@ -16,6 +16,17 @@ const rules = Array.from('ABCDE', (id, index) => ({
   effectiveness: 100,
   dataSource: index ? '' : 'Firewall',
 }));
+const linkedRules = stringify([
+  { domain, level: 2, id: 'P' },
+  { domain, level: 2, id: 'Q' },
+  ...rules.map((r, i) => ({
+    ...r,
+    parentIds: [i % 2 ? 'Q' : 'P'],
+    description: i ? r.description : 'One\n\tcontinued',
+  })),
+]);
+const beforeUnloadWarns = (page: Page) =>
+  page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const column = (page: Page, field: string) => page.locator(`tbody td[data-cell$=":${field}"] :is(textarea,input)`);
 const openSheet = async (page: Page, text = stringify(rules), tab = 'L3') => {
@@ -98,14 +109,108 @@ for (const [field, selected] of [
 
 test('copying a column of descriptions still pastes a block, including multiline cells', async ({ page }) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await openSheet(page);
+  await openSheet(
+    page,
+    stringify([
+      { ...rules[0], description: 'Description' },
+      { ...rules[1], description: rules[0]!.description },
+      ...rules.slice(2),
+    ]),
+  );
   await selectTwo(page, 'description');
   await page.keyboard.press('ControlOrMeta+c');
   await column(page, 'description').nth(2).click();
   await page.keyboard.press('ControlOrMeta+v');
-  await expect(column(page, 'description').nth(2)).toHaveValue(rules[0]!.description);
-  await expect(column(page, 'description').nth(3)).toHaveValue('Keep B');
+  await expect(column(page, 'description').nth(2)).toHaveValue('Description');
+  await expect(column(page, 'description').nth(3)).toHaveValue(rules[0]!.description);
   await expect(column(page, 'description').nth(4)).toHaveValue('Keep E');
+});
+
+for (const format of ['text/tab-separated-values', 'text/html']) {
+  test(`a spreadsheet column in ${format} pastes as rows and skips its header`, async ({ page }) => {
+    await openSheet(page);
+    const fields = column(page, 'description');
+    await fields.first().evaluate((field, type) => {
+      const data = new DataTransfer();
+      const text = 'Description\r\nFirst\r\nSecond\r\n';
+      data.setData('text/plain', text);
+      data.setData(
+        type,
+        type === 'text/html'
+          ? '<table><tr><th>Description</th></tr><tr><td>First</td></tr><tr><td>Second</td></tr></table>'
+          : text,
+      );
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }, format);
+    await expect(fields.first()).toHaveValue('First');
+    await expect(fields.nth(1)).toHaveValue('Second');
+    await expect(fields.nth(2)).toHaveValue('Keep C');
+  });
+}
+
+test('pasting indented prose at the caret preserves neighboring descriptions and parent links', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page, linkedRules);
+  const fields = column(page, 'description');
+  await fields.first().click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+c');
+  await fields.nth(1).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ControlOrMeta+v');
+  const saved: { id: string; description: string; parentIds: string[] }[] = parse(await saveMagmaFile(page));
+  expect(saved.find((row) => row.id === 'B')).toMatchObject({
+    description: 'Keep BOne\n\tcontinued',
+    parentIds: ['Q'],
+  });
+  expect(saved.find((row) => row.id === 'C')).toMatchObject({ description: 'Keep C', parentIds: ['P'] });
+});
+
+test('pasting IDs replaces a pending rename and moves the children once', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page, linkedRules, 'L2');
+  await selectTwo(page, 'id');
+  await page.keyboard.type('Foo');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.evaluate(() => navigator.clipboard.writeText('X\nY\n'));
+  await page.keyboard.press('ControlOrMeta+v');
+  const saved: { level: number; id: string; parentIds: string[] }[] = parse(await saveMagmaFile(page));
+  expect(saved.filter((r) => r.level === 2).map((r) => r.id)).toEqual(['X', 'Y']);
+  expect(saved.filter((r) => r.level === 3).map((r) => r.parentIds)).toEqual([['X'], ['Y'], ['X'], ['Y'], ['X']]);
+  await button(page, 'Undo').click();
+  await expect(column(page, 'id').first()).toHaveValue('P');
+  await expect(column(page, 'id').nth(1)).toHaveValue('Q');
+});
+
+test('the preview and Save follow changes to the selection while typing an ID', async ({ page }) => {
+  await openSheet(page);
+  await selectTwo(page, 'id');
+  await page.keyboard.type('Foo');
+  const ids = column(page, 'id');
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(ids.nth(1)).toHaveValue('B');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(ids.nth(2)).toHaveValue('Foo-C');
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(ids.nth(2)).toHaveValue('C');
+  const saved: typeof rules = parse(await saveMagmaFile(page));
+  expect(saved.filter((r) => r.level === 3).map((r) => r.id)).toEqual(['C', 'D', 'E', 'Foo-A', 'Foo-B']);
+});
+
+test('a bulk rename matching the first ID warns before leaving and can be undone before commit', async ({ page }) => {
+  await openSheet(page);
+  await column(page, 'name').first().fill('Previous edit');
+  await saveMagmaFile(page);
+  expect(await beforeUnloadWarns(page)).toBe(false);
+  await selectTwo(page, 'id');
+  await page.keyboard.type('A');
+  await expect(column(page, 'id').nth(1)).toHaveValue('A-B');
+  expect(await beforeUnloadWarns(page)).toBe(true);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(column(page, 'id').nth(1)).toHaveValue('B');
+  await expect(column(page, 'name').first()).toHaveValue('Previous edit');
+  expect(await beforeUnloadWarns(page)).toBe(false);
 });
 
 test('a single pasted ID commits when the field loses focus', async ({ page }) => {
@@ -121,12 +226,7 @@ test('a single pasted ID commits when the field loses focus', async ({ page }) =
 
 for (const base of ['U', 'P']) {
   test(`clicking Save commits the previewed ${base} IDs and updates their children in one step`, async ({ page }) => {
-    const parents = ['P', 'Q'].map((id) => ({ domain, level: 2, id }));
-    await openSheet(
-      page,
-      stringify([...parents, ...rules.slice(0, 2).map((r, i) => ({ ...r, parentIds: [parents[i]!.id] }))]),
-      'L2',
-    );
+    await openSheet(page, linkedRules, 'L2');
     await selectTwo(page, 'id');
     await page.keyboard.type(base);
     await expect(column(page, 'id').nth(1)).toHaveValue(`${base}-B`);
@@ -137,7 +237,9 @@ for (const base of ['U', 'P']) {
     await expect(column(page, 'id').first()).toHaveValue(`${base}-A`);
     await expect(column(page, 'id').nth(1)).toHaveValue(`${base}-B`);
     const rows: { level: number; parentIds: string[] }[] = parse(saved);
-    expect(rows.filter((row) => row.level === 3).map((row) => row.parentIds)).toEqual([[`${base}-A`], [`${base}-B`]]);
+    expect(rows.filter((row) => row.level === 3).map((row) => row.parentIds)).toEqual(
+      rules.map((_, i) => [`${base}-${i % 2 ? 'B' : 'A'}`]),
+    );
   });
 }
 
@@ -149,5 +251,5 @@ test('Save explains an empty workspace without downloading a file or marking a d
   await button(page, 'Save MaGMa YAML').click();
   await expect(page.getByRole('dialog')).toContainText('No use cases to save');
   expect(downloads).toEqual([]);
-  expect(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+  expect(await beforeUnloadWarns(page)).toBe(true);
 });

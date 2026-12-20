@@ -24,7 +24,9 @@ export const undoShortcut = () => shortcuts(isMac()).undo;
 /** An ID draft only becomes a store change once its field is left. */
 export function hasIdDraft(element: Element | null): boolean {
   return (
-    element instanceof HTMLTextAreaElement && element.dataset.field === 'id' && element.value !== element.dataset.saved
+    element instanceof HTMLTextAreaElement &&
+    element.dataset.field === 'id' &&
+    (element.value !== element.dataset.saved || element.dataset.bulkRename === 'true')
   );
 }
 

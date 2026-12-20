@@ -5,7 +5,7 @@
 // a search field or switch there changes all selected cells; a click elsewhere in the sheet, a click outside it, moving
 // the cursor out of it with the keyboard, or Esc ends it. Only the given columns can be selected.
 // See cellSelection.ts.
-import { computed, onMounted, onUnmounted, ref, type Ref } from 'vue';
+import { computed, onMounted, onUnmounted, readonly, ref, type Ref } from 'vue';
 import {
   blockFields,
   blockRowUids,
@@ -166,6 +166,7 @@ export function useCellSelection(rowUids: Ref<string[]>, fields: Ref<string[]>, 
   });
 
   return {
+    range: readonly(selection),
     active,
     rows,
     columns,
