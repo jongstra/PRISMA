@@ -182,6 +182,21 @@ test('pasting IDs replaces a pending rename and moves the children once', async 
   await expect(column(page, 'id').nth(1)).toHaveValue('Q');
 });
 
+test('deleting selected parents cancels their pending rename and Undo restores all links', async ({ page }) => {
+  await openSheet(page, linkedRules, 'L2');
+  await selectTwo(page, 'id');
+  await page.keyboard.type('Foo');
+  await expect(column(page, 'id').nth(1)).toHaveValue('Foo-B');
+  await button(page, 'Delete 2 use cases').click();
+  await expect(column(page, 'id')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await button(page, 'Undo').click();
+  await expect(column(page, 'id').first()).toHaveValue('P');
+  await expect(column(page, 'id').nth(1)).toHaveValue('Q');
+  const saved: { level: number; parentIds: string[] }[] = parse(await saveMagmaFile(page));
+  expect(saved.filter((r) => r.level === 3).map((r) => r.parentIds)).toEqual([['P'], ['Q'], ['P'], ['Q'], ['P']]);
+});
+
 test('the preview and Save follow changes to the selection while typing an ID', async ({ page }) => {
   await openSheet(page);
   await selectTwo(page, 'id');

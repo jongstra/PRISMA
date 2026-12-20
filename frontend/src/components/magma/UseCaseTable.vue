@@ -151,6 +151,11 @@ const { markForDelete, markedForDelete, deleteUseCases, confirmRemoveUseCaseLeve
   selection,
   focus,
 );
+const deleteSelected = () => {
+  // The selection button keeps focus in the cell. Discard its draft before removing the rows triggers blur.
+  clearIdDraft();
+  deleteUseCases(deletableSelected.value);
+};
 
 // A short line under the selection: a change goes to all of it. It has the button that deletes the selected rows. For a
 // moment after a copy, it says how many cells were copied.
@@ -259,7 +264,7 @@ const parentLevelUseCases = computed(() => {
         type="button"
         class="delete-selected"
         tabindex="-1"
-        @click="deleteUseCases(deletableSelected)"
+        @click="deleteSelected"
         @mouseenter="markForDelete(deletableSelected)"
         @mouseleave="markForDelete([])"
       >
