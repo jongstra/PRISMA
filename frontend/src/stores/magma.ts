@@ -238,8 +238,10 @@ export const magmaStore = defineStore('magma', {
         taken.add(target);
         replacements.set(`${row.domain}|${row.id}`, id.trim());
       }
+      // A lettered preview can already match every ID. Preserve both history stacks.
+      if (renames.every(({ uid, id }) => this.getUseCaseByUid(uid)!.id === id.trim())) return null;
       const description =
-        renames.length > 1 ? `ID of ${renames.length} use cases` : `ID of ${this.getUseCaseByUid(uids[0]!)?.id}`;
+        renames.length > 1 ? `ID of ${renames.length} use cases` : `ID of ${this.getUseCaseByUid(uids[0]!)!.id}`;
       if (draft === 'commitDraft') this.recordStep(description);
       // A valid draft undone before blur needs a Redo snapshot without changing the live rows.
       const place = { tab: this.activeTab, domain: tacticsStore().domain };

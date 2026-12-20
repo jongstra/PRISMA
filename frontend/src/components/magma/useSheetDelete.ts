@@ -65,11 +65,9 @@ export function useSheetDelete(grid: SheetGrid, selection: SheetSelection, focus
 
   /** Deletes all use cases of the sheet but IN and THR, after a question; the use cases on the level below lose their parent. */
   const confirmRemoveUseCaseLevel = () => {
-    if (grid.rows.value.length === 0) {
-      return;
-    }
     const sheet = grid.sheet.value;
     const deleted = grid.rows.value.filter((useCase) => !useCase.permanent);
+    if (!deleted.length) return;
     const orphans = new Set(deleted.flatMap((useCase) => magma.getChildUseCases(useCase)));
     const orphansWarning =
       orphans.size === 0 ? '' : `\n\n${orphans.size} use case(s) on the level below will lose their parent.`;

@@ -533,3 +533,21 @@ test('cutting and pasting blank impacts preserves omitted fields and Redo', asyn
   await button(page, 'Redo').click();
   await expect(column(page, 'name').last()).toHaveValue('Restore me');
 });
+
+test('unchanged lettered IDs and an empty L1 delete leave an earlier Redo available', async ({ page }) => {
+  await openSheet(page, stringify(['Rule-A', 'Rule-B'].map((id) => ({ id, domain, level: 3 }))));
+  await column(page, 'name').first().fill('Previous edit');
+  await button(page, 'Undo').click();
+  for (const finish of ['Enter', 'ControlOrMeta+z']) {
+    await selectTwo(page, 'id');
+    await page.keyboard.type('Rule');
+    await page.keyboard.press(finish);
+    await expect(button(page, 'Undo')).toBeDisabled();
+    await expect(button(page, 'Redo')).toBeEnabled();
+  }
+  await button(page, 'L1').click();
+  await button(page, 'Delete all use cases of this sheet').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await button(page, 'Redo').click();
+  await expect(column(page, 'name').first()).toHaveValue('Previous edit');
+});

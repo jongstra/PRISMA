@@ -2,15 +2,27 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { downloadFile } from '../downloadFile';
 import './blobText';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('downloadFile', () => {
   it('offers the text as a file with the given name and type', async () => {
     let blob: Blob | undefined;
-    URL.createObjectURL = (object: Blob | MediaSource) => {
-      blob = object as Blob;
-      return 'blob:test';
-    };
+    vi.useFakeTimers();
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL(object: Blob | MediaSource) {
+          blob = object as Blob;
+          return 'blob:test';
+        }
+        static override revokeObjectURL = revokeObjectURL;
+      },
+    );
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     downloadFile('a: 1', 'data.yaml', 'text/yaml');
@@ -20,6 +32,9 @@ describe('downloadFile', () => {
     expect(link?.href).toBe('blob:test');
     expect(blob?.type).toBe('text/yaml');
     expect(await blob?.text()).toBe('a: 1');
-    expect(document.body.contains(link!)).toBe(false); // the temporary link is removed again
+    expect(document.body.contains(link!)).toBe(false);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:test');
   });
 });

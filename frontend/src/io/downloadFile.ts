@@ -5,6 +5,11 @@ export function downloadFile(text: string, fileName: string, type: string) {
   link.href = url;
   link.download = fileName;
   document.body.appendChild(link);
-  link.click();
-  link.remove();
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    // Allow the browser to start reading the download before releasing its backing blob.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
