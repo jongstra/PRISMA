@@ -78,7 +78,7 @@ export function redoStep<S>(
   return {
     step,
     history: {
-      undo: [...history.undo, { ...step, state: snapshot(step.place.domain) }],
+      undo: [...history.undo, { ...step, state: snapshot(step.place.domain) }].slice(-LIMIT),
       redo: history.redo.slice(0, -1),
       group: null,
     },

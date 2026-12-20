@@ -42,7 +42,7 @@ export function useSheetClipboard(
         if (column.kind === 'switch' && hasTechnique(useCase) && !cutColumns.some((c) => c.field === 'visibility'))
           continue;
         const empty = emptyValue(column);
-        if (empty !== null && canChange(useCase, column)) {
+        if (empty !== null && canChange(useCase, column) && changes.differs(useCase, column, empty)) {
           changes.saveValue(useCase, column, empty);
         }
       }
@@ -199,11 +199,11 @@ export function useSheetClipboard(
 
     const more = problems.length > 3 ? `; and ${problems.length - 3} more` : '';
     const leftOut = `${problems.length} value${problems.length > 1 ? 's' : ''} left out: ${problems.slice(0, 3).join('; ')}${more}.`;
+    if (startColumn.kind === 'id' && (changed || !problems.length)) ids.clearIdDraft();
     if (!changed) {
       if (problems.length) Swal.fire({ icon: 'error', titleText: 'Nothing pasted', text: leftOut });
       return;
     }
-    if (startColumn.kind === 'id') ids.clearIdDraft();
     selection.select(
       { uid: uids[0]!, field: startColumn.field },
       { uid: uids.at(-1)!, field: pastedColumns.at(-1)!.field },

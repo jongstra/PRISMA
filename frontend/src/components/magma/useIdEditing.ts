@@ -25,14 +25,8 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
   // with the typed value so clicking Save commits the same IDs as Enter.
   const idDraft = shallowRef<{ uid: string; text: string; preview: Map<string, string> } | null>(null);
   const idPreview = computed(() => idDraft.value?.preview ?? new Map<string, string>());
-  let undone: {
-    draft: NonNullable<typeof idDraft.value>;
-    redoDepth: number;
-    range: typeof selection.range.value;
-  } | null = null;
   const clearIdDraft = () => {
     idDraft.value = null;
-    undone = null;
   };
 
   /** The lettered IDs a base typed in a selected ID gives the selected rows, by uid; empty when it gives none. */
@@ -79,68 +73,42 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
   const onIdInput = (useCase: UseCase, column: UseCaseColumn, event: Event) => {
     const text = typedText(column, event);
     closeUndoableNotice();
-    undone = null;
     idDraft.value = { uid: useCase.uid, text, preview: letteredPreview(useCase.uid, text.trim()) };
   };
 
-  /** Enter ends editing, as in a text of one line; Esc puts the old ID back (and the old IDs of a selection). */
+  /** Return exactly the renames shown by the preview, including its active cell. */
+  const pendingRename = (useCase: UseCase) => {
+    const draft = idDraft.value;
+    if (!draft || draft.uid !== useCase.uid) return [];
+    if (draft.preview.has(useCase.uid)) return [...draft.preview].map(([uid, id]) => ({ uid, id }));
+    return draft.text.trim() === useCase.id ? [] : [{ uid: useCase.uid, id: draft.text.trim() }];
+  };
+
   const onIdKeydown = (useCase: UseCase, column: UseCaseColumn, event: KeyboardEvent) => {
     onTextKeydown(column, event);
-    // An uncommitted rename is one edit, even for a paste that bypasses the browser's typing history.
-    const action = undoKey(event);
-    if (action === 'undo' && idDraft.value?.uid === useCase.uid) {
-      event.preventDefault();
-      event.stopPropagation();
-      undone = { draft: idDraft.value, redoDepth: magma.history.redo.length, range: selection.range.value };
-      idDraft.value = null;
-    } else if (
-      action === 'redo' &&
-      undone?.draft.uid === useCase.uid &&
-      magma.history.redo.length === undone.redoDepth
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      // Undo may have stepped past the draft into the sheet. Replay those older changes first.
-      const { draft, range } = undone;
-      if (range) selection.select(range.anchor, range.focus);
-      else selection.clear();
-      idDraft.value = draft;
-      undone = null;
-    } else if (event.key === 'Escape') {
+    if (event.key === 'Escape') {
       (event.target as HTMLTextAreaElement).value = useCase.id;
       clearIdDraft();
+    } else if (undoKey(event) === 'undo' && idDraft.value?.uid === useCase.uid) {
+      // Put the pending rename on the sheet's Redo stack. It survives undoing the row itself.
+      event.preventDefault();
+      event.stopPropagation();
+      const renames = pendingRename(useCase);
+      clearIdDraft();
+      if (renames.length) magma.renameUseCases(renames, 'undoDraft');
     }
   };
 
-  /**
-   * Renames a use case when its ID field is committed (Enter, or leaving the field), or the selected ones with lettered
-   * IDs. A refused rename (empty, with a space, or an ID that already exists) is explained, and the field shows the
-   * current ID again.
-   */
+  /** Both change and blur can fire. Only the first consumes the draft. */
   const renameUseCase = (useCase: UseCase, event: Event) => {
-    // Programmatic clipboard insertions and a typed base equal to the old ID can blur without a change event.
-    // The first event consumes the draft so a subsequent blur cannot rename the same selection twice.
-    undone = null;
     if (idDraft.value?.uid !== useCase.uid) return;
-    const field = event.target as HTMLTextAreaElement;
-    const lettered = [...idPreview.value].map(([uid, id]) => ({ uid, id }));
+    const renames = pendingRename(useCase);
     clearIdDraft();
-    if (lettered.some((rename) => rename.uid === useCase.uid)) {
-      magma.recordStep(`ID of ${lettered.length} use cases`);
-      const problem = magma.renameUseCases(lettered); // the letters are free, so this is not refused
-      if (problem) {
-        field.value = useCase.id;
-        Swal.fire({ icon: 'error', titleText: 'IDs not changed', text: problem });
-      }
-      return;
-    }
-    const problem = magma.renameProblem(useCase.uid, field.value);
+    if (!renames.length) return;
+    const problem = magma.renameUseCases(renames, 'commitDraft');
     if (problem) {
-      field.value = useCase.id;
-      Swal.fire({ icon: 'error', titleText: 'ID not changed', text: problem });
-    } else if (field.value.trim() !== useCase.id) {
-      magma.recordStep(`ID of ${useCase.id}`);
-      magma.renameUseCase(useCase.uid, field.value);
+      (event.target as HTMLTextAreaElement).value = useCase.id;
+      Swal.fire({ icon: 'error', titleText: renames.length > 1 ? 'IDs not changed' : 'ID not changed', text: problem });
     }
   };
 

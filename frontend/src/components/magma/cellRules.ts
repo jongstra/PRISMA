@@ -130,7 +130,7 @@ export function cellText(useCase: UseCase, column: UseCaseColumn, counts: ChildC
         return '0.' + '0'.repeat(Number(power) - 1) + digits!.replace('.', '');
       }
       return String(value ?? '');
-    } // a number from a file is shown as text
+    }
     case 'parent':
       return (useCase.parentIds ?? []).filter(chosenId).join(', ');
     case 'technique':

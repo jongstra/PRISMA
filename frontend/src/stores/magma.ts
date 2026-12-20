@@ -21,7 +21,7 @@ import {
   type UseCaseFromFile,
 } from '@/domain/magma/useCase';
 import { prepareImport } from '@/domain/magma/import';
-import { exportNumber, magmaFileDomains } from '@/io/magmaFile';
+import { exportImpact, exportNumber, magmaFileDomains } from '@/io/magmaFile';
 import { SUPPORTED_DOMAINS } from '@/domain/domains';
 import type { MagmaTab, SheetLevel, SheetSort } from './magmaTabs';
 
@@ -221,7 +221,8 @@ export const magmaStore = defineStore('magma', {
     // Renames several use cases in one go, such as a selection that gets lettered IDs (THR-1-E, THR-1-F …): a new ID may
     // be the old ID of another one of them. Their children move along. Returns why it is refused (then nothing is
     // renamed), or null.
-    renameUseCases(renames: { uid: string; id: string }[]): string | null {
+    renameUseCases(renames: { uid: string; id: string }[], draft?: 'commitDraft' | 'undoDraft'): string | null {
+      if (!renames.length) return null;
       const uids = renames.map((rename) => rename.uid);
       // Match old IDs per domain, including references on the wrong level. Swaps must happen simultaneously.
       const replacements = new Map<string, string>();
@@ -237,18 +238,26 @@ export const magmaStore = defineStore('magma', {
         taken.add(target);
         replacements.set(`${row.domain}|${row.id}`, id.trim());
       }
-      for (const row of this.useCases) {
+      const description =
+        renames.length > 1 ? `ID of ${renames.length} use cases` : `ID of ${this.getUseCaseByUid(uids[0]!)?.id}`;
+      if (draft === 'commitDraft') this.recordStep(description);
+      // A valid draft undone before blur needs a Redo snapshot without changing the live rows.
+      const place = { tab: this.activeTab, domain: tacticsStore().domain };
+      const rows: UseCase[] = draft === 'undoDraft' ? JSON.parse(this.snapshot(place.domain)) : this.useCases;
+      for (const row of rows) {
         const renamed = (id: string) => replacements.get(`${row.domain}|${id}`) ?? id;
         row.id = renamed(row.id);
         if (row.parentIds?.some((id) => renamed(id) !== id)) {
           row.parentIds = [...new Set(row.parentIds.map(renamed))];
         }
       }
-      if (!this.batching) this.recalculateAll();
+      if (draft === 'undoDraft') {
+        this.history = { ...this.history, group: null, redo: [{ place, description, state: JSON.stringify(rows) }] };
+      } else if (!this.batching) this.recalculateAll();
       return null;
     },
 
-    // Keep edits visible to subsequent cells (for example Override before Visibility) and calculate once at the end.
+    // Apply edits together and recalculate once at the end.
     batchEdit(edit: () => void) {
       if (this.batching) return edit();
       this.batching = true;
@@ -390,9 +399,9 @@ export const magmaStore = defineStore('magma', {
               visibility: visibilityEntered ? exportNumber(useCase.visibility) : undefined,
               implementation: useCase.level === 3 ? exportNumber(useCase.implementation) : undefined,
               effectiveness: useCase.level === 3 ? exportNumber(useCase.effectiveness) : undefined,
-              inImpact: exportNumber(useCase.inImpact),
-              thrImpact: exportNumber(useCase.thrImpact),
-              outImpact: exportNumber(useCase.outImpact),
+              inImpact: exportImpact(useCase.inImpact),
+              thrImpact: exportImpact(useCase.thrImpact),
+              outImpact: exportImpact(useCase.outImpact),
             };
           }),
       );

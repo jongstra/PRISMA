@@ -487,3 +487,49 @@ test('equivalent percentages and identical text leave Redo intact', async ({ pag
   await button(page, 'Redo').click();
   await expect(column(page, 'name').first()).toHaveValue('Restore me');
 });
+
+test('pasting the original IDs cancels the draft without changing child links', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page, linkedRules, 'L2');
+  const before = await saveMagmaFile(page);
+  await selectTwo(page, 'id');
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.keyboard.type('New');
+  await expect(column(page, 'id').nth(1)).toHaveValue('New-B');
+  await page.keyboard.press('ControlOrMeta+v');
+  expect(await saveMagmaFile(page)).toBe(before);
+  await expect(button(page, 'Undo')).toBeDisabled();
+});
+
+test('Redo restores a pending ID after the row itself was undone', async ({ page }) => {
+  await openSheet(page);
+  await button(page, '+ Add use case').click();
+  await column(page, 'id').last().fill('Restore');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(column(page, 'id')).toHaveCount(rules.length);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(column(page, 'id').last()).toHaveValue('Restore');
+  await openSheet(page, await saveMagmaFile(page));
+  await expect(column(page, 'id').last()).toHaveValue('Restore');
+});
+
+test('cutting and pasting blank impacts preserves omitted fields and Redo', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page, stringify(['A', 'B'].map((id) => ({ id, level: 1, domain }))), 'L1');
+  const before = await saveMagmaFile(page);
+  await column(page, 'name').last().fill('Restore me');
+  await button(page, 'Undo').click();
+  await column(page, 'inImpact').last().click();
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.keyboard.press('ControlOrMeta+x');
+  await page.keyboard.press('Escape');
+  await column(page, 'inImpact').nth(2).click();
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(button(page, 'Redo')).toBeEnabled();
+  expect(await beforeUnloadWarns(page)).toBe(false);
+  expect(await saveMagmaFile(page)).toBe(before);
+  await button(page, 'Redo').click();
+  await expect(column(page, 'name').last()).toHaveValue('Restore me');
+});

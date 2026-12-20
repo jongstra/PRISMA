@@ -62,9 +62,10 @@ export function useSheetChanges(grid: SheetGrid, selection: SheetSelection) {
       return Number(current) !== Number(value);
     }
     if (column.kind === 'parent') {
-      return JSON.stringify(row.parentIds ?? ['none']) !== JSON.stringify(value);
+      const links = (ids: string[] = []) => ids.filter((id) => id && id !== 'none');
+      return !Array.isArray(value) || JSON.stringify(links(row.parentIds)) !== JSON.stringify(links(value));
     }
-    return current !== value;
+    return (current ?? '') !== value;
   };
 
   const saveValue = (target: UseCase, column: UseCaseColumn, value: CellValue) => {

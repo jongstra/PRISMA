@@ -84,6 +84,27 @@ describe('magmaFile', () => {
     ]);
   });
 
+  it('keeps empty impacts distinct from explicit zeroes on reload', () => {
+    const [risk] = parse(
+      writeMagmaFile([
+        {
+          domain: 'enterprise-attack',
+          level: 1,
+          uid: 'u',
+          id: 'A',
+          name: '',
+          description: '',
+          inImpact: null,
+          thrImpact: '',
+          outImpact: 0,
+        },
+      ]),
+    );
+    expect(risk).not.toHaveProperty('inImpact');
+    expect(risk).not.toHaveProperty('thrImpact');
+    expect(risk.outImpact).toBe(0);
+  });
+
   it('summarises an import: the number of use cases loaded, the ones that failed and why, and the warnings', () => {
     expect(importSummary({ imported: 14, failed: [], warnings: [] })).toEqual({
       text: 'Successful imports: 14. Failed imports: 0.',

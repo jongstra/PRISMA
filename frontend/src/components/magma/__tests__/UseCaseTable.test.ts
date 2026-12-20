@@ -802,7 +802,7 @@ describe('UseCaseTable: pasting from a spreadsheet', () => {
     );
     await table.vm.$nextTick();
     expect(row(0)).toEqual([['THR-1'], 'Proxy logs', 'T1566', true, '40', '65', '72.5']);
-    expect(row(1)).toEqual([['IN-1'], 'Sign-in logs', before[2], before[3], before[4], '', '50']); // 3 left out
+    expect(row(1)).toEqual([['IN-1'], 'Sign-in logs', before[2], before[3], before[4], before[5], '50']); // 3 left out
     expect(useCases()[0]!.weight).not.toBe('99'); // calculated: left out
     expect(Swal.fire).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1035,7 +1035,7 @@ describe('UseCaseTable: copying to a spreadsheet', () => {
     const values = () =>
       useCases().map((useCase) => [useCase.id, useCase.name, useCase.dataSource, useCase.attackTechniqueId]);
     expect(values().slice(0, 2)).toEqual([
-      [ids[0], '', '', 'none'], // an ID cannot be empty: it stays
+      [ids[0], '', undefined, 'none'], // ID and missing data source are unchanged
       [ids[1], '', '', 'none'],
     ]);
     await table.vm.$nextTick();

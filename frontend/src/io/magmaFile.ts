@@ -11,6 +11,9 @@ export const exportNumber = (value: unknown) => {
   return Number.isFinite(number) ? number : undefined;
 };
 
+// Only explicitly filled impacts participate in the warning about their total on reload.
+export const exportImpact = (value: unknown) => (value == null || value === '' ? undefined : exportNumber(value));
+
 // Check the YAML read from a MaGMa file: a list of use cases, for at least one supported domain. Throws an error with an
 // explanation otherwise, so the file can be refused before anything changes.
 export function readMagmaFile(data: unknown): UseCaseFromFile[] {
@@ -64,9 +67,9 @@ export function writeMagmaFile(useCases: UseCase[]): string {
     if (useCase.level === 1 && !useCase.permanent) {
       return {
         ...baseAttributes,
-        inImpact: exportNumber(useCase.inImpact),
-        thrImpact: exportNumber(useCase.thrImpact),
-        outImpact: exportNumber(useCase.outImpact),
+        inImpact: exportImpact(useCase.inImpact),
+        thrImpact: exportImpact(useCase.thrImpact),
+        outImpact: exportImpact(useCase.outImpact),
       };
     }
 
