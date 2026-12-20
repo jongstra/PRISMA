@@ -26,7 +26,7 @@ function load(magma: MagmaStore, records: UseCaseFromFile[]) {
 const saveFile = (magma: MagmaStore) => writeMagmaFile(magma.domainSortedUseCases);
 
 // Fresh stores, with the ATT&CK catalog and the permanent IN and THR use cases.
-async function setUpStores() {
+function setUpStores() {
   setActivePinia(createPinia());
   const tactics = tacticsStore();
   const copy = structuredClone(catalog);
@@ -41,8 +41,8 @@ async function setUpStores() {
 describe('magma store with the example files', () => {
   let magma: MagmaStore;
 
-  beforeEach(async () => {
-    const stores = await setUpStores();
+  beforeEach(() => {
+    const stores = setUpStores();
     stores.tactics.processDettectYaml(parse(readExample('dettect/enterprise_large.yaml')));
     magma = stores.magma;
     load(magma, readFile(readExample('magma/example.yaml')));
@@ -87,14 +87,14 @@ describe('magma store with the example files', () => {
 });
 
 describe('magma store with the same IDs in two domains', () => {
-  it('gives every use case its own internal ID, also IN and THR in each domain', async () => {
-    const { magma } = await setUpStores();
+  it('gives every use case its own internal ID, also IN and THR in each domain', () => {
+    const { magma } = setUpStores();
     expect(magma.useCases.length).toBe(6);
     expect(new Set(magma.useCases.map((useCase) => useCase.uid)).size).toBe(6);
   });
 
-  it('calculates each domain separately', async () => {
-    const { magma } = await setUpStores();
+  it('calculates each domain separately', () => {
+    const { magma } = setUpStores();
     const useCases = (domain: string, implementation: number) => [
       { domain, level: 1, id: 'D', name: 'd', inImpact: 0, thrImpact: 0, outImpact: 100 },
       { domain, level: 2, id: 'D-1', name: 'd1', parentIds: ['D'] },
@@ -118,8 +118,8 @@ describe('magma store with the same IDs in two domains', () => {
 });
 
 describe('magma store performance', () => {
-  it('imports 20 L1, 100 L2 and 1,000 L3 use cases quickly', async () => {
-    const { magma } = await setUpStores();
+  it('imports 20 L1, 100 L2 and 1,000 L3 use cases quickly', () => {
+    const { magma } = setUpStores();
     const useCases: object[] = [];
     for (let i = 0; i < 20; i++)
       useCases.push({
@@ -160,8 +160,8 @@ describe('magma store performance', () => {
 });
 
 describe('magma store: invalid data is rejected on import, with the reason', () => {
-  it('rejects use cases that are their own (indirect) parent, and non-numeric or out-of-range percentages', async () => {
-    const { magma } = await setUpStores();
+  it('rejects use cases that are their own (indirect) parent, and non-numeric or out-of-range percentages', () => {
+    const { magma } = setUpStores();
     const domain = 'enterprise-attack';
     const message = summaryText(
       load(magma, [
@@ -199,8 +199,8 @@ describe('magma store: invalid data is rejected on import, with the reason', () 
     expect(magma.getUseCaseById('BIZ', domain)?.risk).toBeCloseTo(50); // Only AS-TEXT counts: 50% × 100% × 100%.
   });
 
-  it('warns about use cases with more than one parent', async () => {
-    const { magma } = await setUpStores();
+  it('warns about use cases with more than one parent', () => {
+    const { magma } = setUpStores();
     const message = summaryText(
       load(magma, [
         { domain: 'enterprise-attack', level: 2, id: 'DOS-1', name: 'd' },
@@ -214,8 +214,8 @@ describe('magma store: invalid data is rejected on import, with the reason', () 
     expect(message).not.toContain('"DOS-1-2"');
   });
 
-  it('keeps use cases with an unknown parent ID, and warns about them', async () => {
-    const { magma } = await setUpStores();
+  it('keeps use cases with an unknown parent ID, and warns about them', () => {
+    const { magma } = setUpStores();
     const message = summaryText(
       load(magma, [
         { domain: 'enterprise-attack', level: 2, id: 'DOS-1', name: 'd', parentIds: ['DOS'] },
@@ -233,8 +233,8 @@ describe('magma store: invalid data is rejected on import, with the reason', () 
 describe('magma store: loading files written by hand', () => {
   const domain = 'enterprise-attack';
 
-  it('reads an ID written as a number as text, so the file loads and saves', async () => {
-    const { magma } = await setUpStores();
+  it('reads an ID written as a number as text, so the file loads and saves', () => {
+    const { magma } = setUpStores();
     const message = summaryText(
       load(magma, readFile(`- {domain: ${domain}, level: 1, id: 123, name: b, inImpact: 100}`)),
     );
@@ -243,8 +243,8 @@ describe('magma store: loading files written by hand', () => {
     expect(parse(saveFile(magma)).find((useCase: UseCase) => useCase.name === 'b').id).toBe('123');
   });
 
-  it('refuses an ID that is not text or a number, with the reason', async () => {
-    const { magma } = await setUpStores();
+  it('refuses an ID that is not text or a number, with the reason', () => {
+    const { magma } = setUpStores();
     const message = summaryText(
       load(magma, readFile(`- {domain: ${domain}, level: 1, id: [A, B], name: b, inImpact: 100}`)),
     );
@@ -252,8 +252,8 @@ describe('magma store: loading files written by hand', () => {
     expect(message).toContain('The ID ["A","B"] is not valid: an ID is text, such as DOS-1.');
   });
 
-  it('reads a parent written as text or a number as a list of one, and an empty one as no parent', async () => {
-    const { magma } = await setUpStores();
+  it('reads a parent written as text or a number as a list of one, and an empty one as no parent', () => {
+    const { magma } = setUpStores();
     const message = summaryText(
       load(
         magma,
@@ -265,22 +265,24 @@ describe('magma store: loading files written by hand', () => {
             `- {domain: ${domain}, level: 2, id: B-1, name: b1, parentIds: [7]}`,
             `- {domain: ${domain}, level: 3, id: R-1, name: r1, parentIds: A-1, visibility: 50, implementation: 100, effectiveness: 100}`,
             `- {domain: ${domain}, level: 3, id: R-2, name: r2, parentIds: ''}`,
+            `- {domain: ${domain}, level: 3, id: R-3, parentIds: '  '}`,
           ].join('\n'),
         ),
       ),
     );
-    expect(message).toContain('Successful imports: 6. Failed imports: 0.');
-    expect(['A-1', 'B-1', 'R-1', 'R-2'].map((id) => magma.getUseCaseById(id, domain)!.parentIds)).toEqual([
+    expect(message).toContain('Successful imports: 7. Failed imports: 0.');
+    expect(['A-1', 'B-1', 'R-1', 'R-2', 'R-3'].map((id) => magma.getUseCaseById(id, domain)!.parentIds)).toEqual([
       ['A'],
       ['7'],
       ['A-1'],
+      undefined,
       undefined,
     ]);
     expect(magma.getUseCaseById('A', domain)!.weight).toBeCloseTo(50);
   });
 
-  it('refuses a parent that is not an ID or a list of IDs, with the reason', async () => {
-    const { magma } = await setUpStores();
+  it('refuses a parent that is not an ID or a list of IDs, with the reason', () => {
+    const { magma } = setUpStores();
     const message = summaryText(
       load(magma, readFile(`- {domain: ${domain}, level: 2, id: A-1, name: a1, parentIds: {id: A}}`)),
     );
@@ -290,8 +292,8 @@ describe('magma store: loading files written by hand', () => {
     );
   });
 
-  it('warns about a parent on the wrong level, and leaves it out of the scores of that parent', async () => {
-    const { magma } = await setUpStores();
+  it('warns about a parent on the wrong level, and leaves it out of the scores of that parent', () => {
+    const { magma } = setUpStores();
     const message = summaryText(
       load(
         magma,
@@ -317,8 +319,8 @@ describe('magma store: loading files written by hand', () => {
     expect(magma.getChildUseCases(magma.getUseCaseById('A', domain)!).map((useCase) => useCase.id)).toEqual(['A-1']);
   });
 
-  it('trims spaces around an ID, and refuses none and IDs with a space or comma inside, as the sheets do', async () => {
-    const { magma } = await setUpStores();
+  it('trims spaces around an ID, and refuses none and IDs with a space or comma inside, as the sheets do', () => {
+    const { magma } = setUpStores();
     const message = summaryText(
       load(
         magma,
@@ -336,14 +338,8 @@ describe('magma store: loading files written by hand', () => {
     expect(message).toContain('The ID "A,B" is not valid: an ID cannot contain spaces or commas.');
   });
 
-  it('reads a parent of only spaces as no parent', async () => {
-    const { magma } = await setUpStores();
-    load(magma, readFile(`- {domain: ${domain}, level: 2, id: A-1, name: a1, parentIds: '  '}`));
-    expect(magma.getUseCaseById('A-1', domain)!.parentIds).toBeUndefined();
-  });
-
-  it('warns about impacts that are filled in but do not add up to 100', async () => {
-    const { magma } = await setUpStores();
+  it('warns about impacts that are filled in but do not add up to 100', () => {
+    const { magma } = setUpStores();
     const message = summaryText(
       load(
         magma,
@@ -364,8 +360,8 @@ describe('magma store: loading files written by hand', () => {
     expect(message).not.toContain('"C"');
   });
 
-  it('refuses a use case of its own marked permanent: only IN and THR are', async () => {
-    const { magma } = await setUpStores();
+  it('refuses a use case of its own marked permanent: only IN and THR are', () => {
+    const { magma } = setUpStores();
     const message = summaryText(
       load(
         magma,
@@ -384,8 +380,8 @@ describe('magma store: loading files written by hand', () => {
     );
   });
 
-  it('keeps unsaved work, history and sorting when the catalog is unavailable or every row fails', async () => {
-    const { magma, tactics } = await setUpStores();
+  it('keeps unsaved work, history and sorting when the catalog is unavailable or every row fails', () => {
+    const { magma, tactics } = setUpStores();
     magma.recordStep('Add a risk');
     magma.addNewUseCase(1, domain);
     magma.sheetSorts = { L1: null };
@@ -403,8 +399,8 @@ describe('magma store: loading files written by hand', () => {
     expect(magma.hasUnsavedChanges()).toBe(false);
   });
 
-  it('keeps unsaved edits and undo in a rejected domain while loading another', async () => {
-    const { magma, tactics } = await setUpStores();
+  it('keeps unsaved edits and undo in a rejected domain while loading another', () => {
+    const { magma, tactics } = setUpStores();
     const mobile = 'mobile-attack';
     magma.recordStep('Add risk');
     magma.addNewUseCase(1, domain);
@@ -432,22 +428,22 @@ describe('magma store: loading files written by hand', () => {
 });
 
 describe('magma store: saving and loading', () => {
-  it('saves a new L1 use case without NaN values, and loads it back with the same risk', async () => {
-    const first = await setUpStores();
+  it('saves a new L1 use case without NaN values, and loads it back with the same risk', () => {
+    const first = setUpStores();
     first.magma.addNewUseCase(1, 'enterprise-attack');
     const created = first.magma.useCasesOnLevel(1, 'enterprise-attack').at(-1)!;
     expect([created.inImpact, created.thrImpact, created.outImpact]).toEqual([100, 0, 0]);
     const saved = saveFile(first.magma);
     expect(saved).not.toMatch(/nan/i);
 
-    const second = await setUpStores();
+    const second = setUpStores();
     load(second.magma, readFile(saved));
     const loaded = second.magma.getUseCaseById(created.id, 'enterprise-attack');
     expect(loaded?.risk).toBeCloseTo(created.risk!);
   });
 
-  it('loads files saved by older versions, which could contain .nan for empty impacts', async () => {
-    const { magma } = await setUpStores();
+  it('loads files saved by older versions, which could contain .nan for empty impacts', () => {
+    const { magma } = setUpStores();
     const result = load(
       magma,
       readFile(
@@ -465,10 +461,38 @@ describe('magma store: renaming and deleting use cases', () => {
   const domain = 'enterprise-attack';
   const parentsOf = (id: string, inDomain = domain) => magma.getUseCaseById(id, inDomain)?.parentIds;
 
-  beforeEach(async () => {
-    magma = (await setUpStores()).magma;
+  beforeEach(() => {
+    magma = setUpStores().magma;
     load(magma, readFile(readExample('magma/example.yaml')));
     load(magma, [{ domain: 'mobile-attack', level: 3, id: 'M-1', name: 'm', parentIds: ['DOS-1'] }]);
+  });
+
+  it('calculates once after a batch and restores normal calculation for the next edit', () => {
+    const calculate = vi.spyOn(magma, 'recalculateAll');
+    const parent = magma.getUseCaseById('DOS-1', domain)!;
+    const children = magma.getChildUseCases(parent);
+    magma.batchEdit(() => {
+      for (const child of children)
+        magma.updateUseCase(child.uid, {
+          visibilityFromAttackTechniqueOverride: true,
+          visibility: 100,
+          implementation: 100,
+          effectiveness: 100,
+        });
+    });
+    expect(calculate).toHaveBeenCalledTimes(1);
+    expect(parent.weight).toBe(100);
+    magma.updateUseCase(children[0]!.uid, { visibility: 0 });
+    expect(parent.weight).toBeLessThan(100);
+  });
+
+  it('refuses to export a cycle closed by a rename until it is fixed', () => {
+    load(magma, [{ domain, id: 'A', level: 2, parentIds: ['B'] }]);
+    const row = magma.getUseCaseById('A', domain)!;
+    magma.renameUseCase(row.uid, 'B');
+    expect(() => saveFile(magma)).toThrow('B → B');
+    magma.updateUseCase(row.uid, { parentIds: ['IN'] });
+    expect(load(magma, readFile(saveFile(magma))).failed).toEqual([]);
   });
 
   it('moves the children along when an ID is renamed, within the same domain only', () => {
@@ -616,22 +640,18 @@ describe('magma store: loading a MaGMa file', () => {
       .map((u) => `${u.domain.split('-')[0]}:${u.id}`)
       .sort();
 
-  beforeEach(async () => {
-    magma = (await setUpStores()).magma;
+  beforeEach(() => {
+    magma = setUpStores().magma;
     load(magma, readFile(readExample('magma/example.yaml')));
     load(magma, [{ domain: 'mobile-attack', level: 3, id: 'M-1', name: 'm' }]);
   });
 
-  it('replaces only the domains that are in the file, and keeps the others', () => {
+  it('replaces only imported domains and resets the sort to file order', () => {
+    magma.sheetSorts.L3 = { field: 'implementation', direction: 'descending' };
     load(magma, [{ domain: 'mobile-attack', level: 3, id: 'M-2', name: 'new' }]);
     expect(ids()).toContain('enterprise:DOS');
     expect(ids()).toContain('mobile:M-2');
     expect(ids()).not.toContain('mobile:M-1');
-  });
-
-  it('shows a loaded file in its own order: the sheets are no longer sorted', () => {
-    magma.sheetSorts.L3 = { field: 'implementation', direction: 'descending' };
-    load(magma, [{ domain: 'mobile-attack', level: 3, id: 'M-2', name: 'new' }]);
     expect(magma.sheetSorts).toEqual({});
   });
 
@@ -663,8 +683,8 @@ describe('magma store: loading a MaGMa file', () => {
 });
 
 describe('magma store: L3 use cases per technique (heatmap)', () => {
-  it('counts use cases on sub-techniques for the parent technique, within the given domain only', async () => {
-    const { magma } = await setUpStores();
+  it('counts use cases on sub-techniques for the parent technique, within the given domain only', () => {
+    const { magma } = setUpStores();
     load(magma, [
       { domain: 'enterprise-attack', level: 3, id: 'PARENT', name: 'p', attackTechniqueId: 'T1566' },
       { domain: 'enterprise-attack', level: 3, id: 'SUB', name: 's', attackTechniqueId: 'T1566.001' },
@@ -683,8 +703,8 @@ describe('magma store: L3 use cases per technique (heatmap)', () => {
 });
 
 describe('magma store: the visibility of a rule from its technique', () => {
-  it('takes it from the technique, keeps the own value while Override is on, and takes it again once it is off', async () => {
-    const { tactics, magma } = await setUpStores();
+  it('takes it from the technique, keeps the own value while Override is on, and takes it again once it is off', () => {
+    const { tactics, magma } = setUpStores();
     tactics.processDettectYaml(parse(readExample('dettect/enterprise_large.yaml')));
     magma.addNewUseCase(3, 'enterprise-attack');
     const rule = magma.useCasesOnLevel(3, 'enterprise-attack')[0]!;
@@ -707,8 +727,8 @@ describe('magma store: the visibility of a rule from its technique', () => {
 });
 
 describe('magma store: unsaved changes (for the leave-page prompt)', () => {
-  it('has unsaved changes only when the use cases changed since they were last loaded or saved', async () => {
-    const { magma } = await setUpStores();
+  it('has unsaved changes only when the use cases changed since they were last loaded or saved', () => {
+    const { magma } = setUpStores();
     const domain = 'enterprise-attack';
     expect(magma.hasUnsavedChanges()).toBe(false); // only the permanent IN and THR use cases
     magma.addNewUseCase(1, domain);
@@ -728,8 +748,8 @@ describe('magma store: unsaved changes (for the leave-page prompt)', () => {
     expect(magma.hasUnsavedChanges()).toBe(false);
   });
 
-  it('does not count values that PRISMA calculates, such as a visibility from another DeTT&CT file', async () => {
-    const { tactics, magma } = await setUpStores();
+  it('does not count values that PRISMA calculates, such as a visibility from another DeTT&CT file', () => {
+    const { tactics, magma } = setUpStores();
     load(magma, readFile(readExample('magma/example.yaml')));
     const saved = saveFile(magma);
     tactics.processDettectYaml(parse(readExample('dettect/enterprise_large.yaml')));
@@ -740,8 +760,8 @@ describe('magma store: unsaved changes (for the leave-page prompt)', () => {
 });
 
 describe('magma store: grandchildren (the L3 use cases under an L1 use case)', () => {
-  it('lists a rule once, also when two of its parents belong to the same L1 use case', async () => {
-    const { magma } = await setUpStores();
+  it('lists a rule once, also when two of its parents belong to the same L1 use case', () => {
+    const { magma } = setUpStores();
     const domain = 'enterprise-attack';
     load(magma, [
       ...readFile(readExample('magma/example.yaml')),
@@ -759,8 +779,8 @@ describe('magma store: undo and redo', () => {
   let tactics: ReturnType<typeof tacticsStore>;
   const l3 = (id: string) => magma.useCasesOnLevel(3, 'enterprise-attack').find((useCase) => useCase.id === id)!;
 
-  beforeEach(async () => {
-    ({ magma, tactics } = await setUpStores());
+  beforeEach(() => {
+    ({ magma, tactics } = setUpStores());
     load(magma, readFile(readExample('magma/example.yaml')));
     magma.activeTab = 'L3';
   });

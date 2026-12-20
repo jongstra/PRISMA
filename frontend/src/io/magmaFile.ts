@@ -2,7 +2,8 @@
 // Excel template with tools/convert_magma_excel.py.
 import * as yaml from 'yaml';
 import type { ImportResult, UseCase, UseCaseFromFile } from '@/domain/magma/useCase';
-import { SUPPORTED_DOMAINS } from '@/domain/domains';
+import { findParentCycles } from '@/domain/magma/validation';
+import { DOMAIN_NAMES, SUPPORTED_DOMAINS } from '@/domain/domains';
 
 // A number for the file; values that are not a valid number are left out instead of being saved as NaN.
 export const exportNumber = (value: unknown) => {
@@ -18,12 +19,7 @@ export function readMagmaFile(data: unknown): UseCaseFromFile[] {
   if (!Array.isArray(data) || !data.every(isUseCase)) {
     throw new Error('The file does not contain a list of MaGMa use cases.');
   }
-  if (
-    !data.some(
-      (useCase) =>
-        !useCase.permanent && typeof useCase.domain === 'string' && SUPPORTED_DOMAINS.includes(useCase.domain),
-    )
-  ) {
+  if (!magmaFileDomains(data).length) {
     throw new Error(`The file contains no use cases for a supported domain (${SUPPORTED_DOMAINS.join(', ')}).`);
   }
   return data;
@@ -38,6 +34,12 @@ export function magmaFileDomains(useCases: UseCaseFromFile[]): string[] {
 
 // The use cases as a MaGMa file.
 export function writeMagmaFile(useCases: UseCase[]): string {
+  // Pasting, picking a parent or renaming an ID can close a loop through a previously missing parent.
+  const cycle = findParentCycles(useCases).entries().next().value;
+  if (cycle) {
+    const [row, path] = cycle;
+    throw new Error(`Fix the parent cycle in ${DOMAIN_NAMES[row.domain]} before saving. ${path.join(' → ')}`);
+  }
   const exportedUseCases = useCases.map((useCase) => {
     const baseAttributes = {
       domain: useCase.domain,

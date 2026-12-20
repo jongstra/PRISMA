@@ -57,7 +57,7 @@ export function useSheetChanges(grid: SheetGrid, selection: SheetSelection) {
     const rowCount = new Set(targets.map((target) => target.useCase.uid)).size;
     const what = rowCount > 1 ? `${rowCount} use cases` : useCase.id;
     magma.recordStep(`${listed(titles)} of ${what}`, `${useCase.uid}:${column.field}`);
-    targets.forEach((target) => change(target.useCase, target.column));
+    magma.batchEdit(() => targets.forEach((target) => change(target.useCase, target.column)));
   };
 
   /** Saves a value in a cell, without an undo step of its own. */

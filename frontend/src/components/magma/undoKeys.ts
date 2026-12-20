@@ -21,6 +21,13 @@ export const shortcuts = (mac: boolean) =>
 /** The undo key of this computer, such as ⌘Z, for the messages of the sheets. */
 export const undoShortcut = () => shortcuts(isMac()).undo;
 
+/** An ID draft only becomes a store change once its field is left. */
+export function hasIdDraft(element: Element | null): boolean {
+  return (
+    element instanceof HTMLTextAreaElement && element.dataset.field === 'id' && element.value !== element.dataset.saved
+  );
+}
+
 /**
  * Whether Ctrl+Z belongs to the field itself (the browser undoes the typing): a field outside the sheets, the search field
  * of a parent or technique, and an ID field while an ID is typed in it (the ID is only renamed when the field is left, so
@@ -30,8 +37,5 @@ export function fieldHasOwnUndo(element: Element | null): boolean {
   if (!(element instanceof HTMLElement) || !element.matches('input, textarea, [contenteditable]')) {
     return false;
   }
-  if (element.dataset.field === 'id') {
-    return (element as HTMLTextAreaElement).value !== element.dataset.saved;
-  }
-  return !element.closest('.fixed-table') || !!element.closest('.option-picker');
+  return hasIdDraft(element) || !element.closest('.fixed-table') || !!element.closest('.option-picker');
 }

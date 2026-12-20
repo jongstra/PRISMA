@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+from openpyxl import Workbook
 import pandas as pd
 import pytest
 import yaml
@@ -45,7 +46,23 @@ def test_rows_that_cannot_be_converted_are_listed_and_nothing_is_converted():
     ])
 
 
-def test_an_empty_implementation_stays_empty(tmp_path):
+def test_native_excel_errors_in_a_rule_list_preserve_the_previous_output(tmp_path):
+    book = Workbook()
+    sheet = book.active
+    sheet.append(['displayName', 'Implementation', 'techniques', 'Unused'])
+    sheet.append(['A', '#DIV/0!', '#N/A', '#REF!'])
+    source, output = tmp_path / 'rules.xlsx', tmp_path / 'previous.yaml'
+    book.save(source)
+    output.write_text('existing data')
+    with pytest.raises(ValueError) as error:
+        manual_excel.convert(source, output)
+    assert 'B2 contains the Excel error #DIV/0!' in str(error.value)
+    assert 'C2 contains the Excel error #N/A' in str(error.value)
+    assert 'D2' not in str(error.value)
+    assert output.read_text() == 'existing data'
+
+
+def test_an_empty_implementation_stays_empty():
     rules = pd.DataFrame([{'displayName': 'Rule A', 'Implementation': None, 'techniques': None}])
     usecases = manual_excel.process_data(rules, 'enterprise-attack')
     assert 'implementation' not in usecases[0]  # PRISMA counts it as 0%, and shows it empty

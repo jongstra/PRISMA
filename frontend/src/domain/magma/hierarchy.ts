@@ -9,9 +9,21 @@ export interface HierarchyUseCase {
   parentIds?: string[]; // a list, also when a file had one parent as text (see readAsMeant in validation.ts)
 }
 
-/** Whether a use case is a child of another: in the same domain, on the level below, with the other's ID as a parent. */
-export const isChildOf = (child: HierarchyUseCase, parent: HierarchyUseCase) =>
-  child.domain === parent.domain && child.level === parent.level + 1 && (child.parentIds ?? []).includes(parent.id);
+// The same links drive the risk calculations, sheet counts, deletion notices and Insights.
+export function indexChildren<T extends { domain: string; level: number; id: string; parentIds?: unknown }>(rows: T[]) {
+  const key = (domain: string, level: number, id: string) => `${domain}|${level}|${id}`;
+  const byParent = new Map<string, T[]>();
+  for (const child of rows) {
+    if (!Array.isArray(child.parentIds)) continue;
+    for (const id of new Set(child.parentIds)) {
+      const parent = key(child.domain, child.level - 1, id);
+      const children = byParent.get(parent);
+      if (children) children.push(child);
+      else byParent.set(parent, [child]);
+    }
+  }
+  return (parent: T) => byParent.get(key(parent.domain, parent.level, parent.id)) ?? [];
+}
 
 /** The number of child use cases, and of their children, of a use case. */
 export interface ChildCount {
@@ -20,31 +32,16 @@ export interface ChildCount {
 }
 
 /**
- * The number of children and grandchildren of each use case (see isChildOf), by uid, counted in one pass. A use case
+ * The number of children and grandchildren of each use case, by uid, counted in one pass. A use case
  * that lists a parent twice counts once, and so does a grandchild under two of its children. When two use cases share
  * an ID, both get the children that name it.
  */
 export function childCounts(useCases: HierarchyUseCase[]): Map<string, ChildCount> {
-  const place = (domain: string, level: number, id: string) => `${domain}|${level}|${id}`;
-  const byPlace = new Map<string, HierarchyUseCase[]>();
-  for (const useCase of useCases) {
-    const key = place(useCase.domain, useCase.level, useCase.id);
-    byPlace.set(key, [...(byPlace.get(key) ?? []), useCase]);
-  }
-
-  const children = new Map<HierarchyUseCase, Set<HierarchyUseCase>>();
-  for (const child of useCases) {
-    for (const parentId of child.parentIds ?? []) {
-      for (const parent of byPlace.get(place(child.domain, child.level - 1, parentId)) ?? []) {
-        children.set(parent, (children.get(parent) ?? new Set()).add(child));
-      }
-    }
-  }
-
+  const children = indexChildren(useCases);
   const counts = new Map<string, ChildCount>();
   for (const useCase of useCases) {
-    const own = [...(children.get(useCase) ?? [])];
-    const grandChildren = new Set(own.flatMap((child) => [...(children.get(child) ?? [])]));
+    const own = children(useCase);
+    const grandChildren = new Set(own.flatMap(children));
     counts.set(useCase.uid, { children: own.length, grandChildren: grandChildren.size });
   }
   return counts;

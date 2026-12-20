@@ -10,6 +10,8 @@
 // All use cases are recalculated together: children before parents, then the risks. A change anywhere, for example
 // under cumulative IN, therefore always reaches every value that depends on it.
 
+import { indexChildren } from './hierarchy';
+
 export interface MagmaUseCase {
   domain: string;
   level: number;
@@ -49,46 +51,26 @@ export function recalculateUseCases(useCases: MagmaUseCase[]): void {
 }
 
 function recalculateDomain(useCases: MagmaUseCase[]): void {
-  // Child use cases per parent ID.
-  const childrenByParentId = new Map<string, MagmaUseCase[]>();
-  for (const useCase of useCases) {
-    if (!Array.isArray(useCase.parentIds)) {
-      continue;
-    }
-    for (const parentId of new Set(useCase.parentIds)) {
-      if (!childrenByParentId.has(parentId)) {
-        childrenByParentId.set(parentId, []);
+  const childrenOf = indexChildren(useCases);
+  // Only links to the next level count, so three passes suffice even for a malformed hierarchy.
+  for (const level of [3, 2, 1]) {
+    for (const useCase of useCases) {
+      if (useCase.level !== level) continue;
+      if (level === 3) {
+        useCase.weight =
+          fraction(useCase.visibility) * fraction(useCase.implementation) * fraction(useCase.effectiveness) * 100;
+      } else {
+        const children = childrenOf(useCase);
+        const average = (field: AveragedField) =>
+          children.reduce((sum, child) => sum + (Number(child[field]) || 0), 0) / children.length || 0;
+        useCase.visibility = average('visibility');
+        useCase.implementation = average('implementation');
+        useCase.effectiveness = average('effectiveness');
+        useCase.weight = average('weight');
       }
-      childrenByParentId.get(parentId)!.push(useCase);
+      useCase.potential = 100 - useCase.weight;
     }
   }
-
-  // Weights and averages, children before parents. Each use case is calculated once; in a (invalid) cycle of parents,
-  // the use case that closes the cycle contributes the value it has at that moment instead of recursing forever.
-  const visited = new Set<MagmaUseCase>();
-  const calculate = (useCase: MagmaUseCase) => {
-    if (visited.has(useCase)) {
-      return;
-    }
-    visited.add(useCase);
-
-    if (useCase.level === 3) {
-      useCase.weight =
-        fraction(useCase.visibility) * fraction(useCase.implementation) * fraction(useCase.effectiveness) * 100;
-    } else {
-      // Only the use cases on the level below count (a parent on the wrong level is warned about when loading).
-      const children = (childrenByParentId.get(useCase.id) ?? []).filter((child) => child.level === useCase.level + 1);
-      children.forEach(calculate);
-      const average = (field: AveragedField) =>
-        children.reduce((sum, child) => sum + (Number(child[field]) || 0), 0) / children.length || 0;
-      useCase.visibility = average('visibility');
-      useCase.implementation = average('implementation');
-      useCase.effectiveness = average('effectiveness');
-      useCase.weight = average('weight');
-    }
-    useCase.potential = 100 - (useCase.weight ?? 0);
-  };
-  useCases.forEach(calculate);
 
   // Risks of the business L1 use cases, now that cumulative IN and THROUGH are up to date.
   const cumulative = (id: string) => useCases.find((useCase) => useCase.permanent && useCase.id === id)?.weight ?? 0;

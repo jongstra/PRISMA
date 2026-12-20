@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { childCounts, isChildOf } from '../hierarchy';
+import { childCounts, indexChildren } from '../hierarchy';
 
 const useCase = (uid: string, level: number, id: string, parentIds: string[] = [], domain = 'enterprise-attack') => ({
   uid,
@@ -9,14 +9,17 @@ const useCase = (uid: string, level: number, id: string, parentIds: string[] = [
   parentIds,
 });
 
-describe('isChildOf', () => {
-  it('takes a use case on the level below in the same domain that names the other as its parent', () => {
-    const parent = useCase('r', 1, 'DOS-1');
-    expect(isChildOf(useCase('a', 2, 'A', ['DOS-1']), parent)).toBe(true);
-    expect(isChildOf(useCase('b', 3, 'B', ['DOS-1']), parent)).toBe(false); // on the wrong level
-    expect(isChildOf(useCase('c', 2, 'C', ['DOS-1'], 'mobile-attack'), parent)).toBe(false);
-    expect(isChildOf(useCase('d', 2, 'D', ['DOS-2']), parent)).toBe(false);
-  });
+it('indexes only distinct links within the same domain and one level below', () => {
+  const parent = useCase('r', 1, 'DOS-1');
+  const child = useCase('a', 2, 'A', ['DOS-1', 'DOS-1']);
+  const children = indexChildren([
+    parent,
+    child,
+    useCase('b', 3, 'B', ['DOS-1']),
+    useCase('c', 2, 'C', ['DOS-1'], 'mobile-attack'),
+    useCase('d', 2, 'D', ['DOS-2']),
+  ]);
+  expect(children(parent)).toEqual([child]);
 });
 
 describe('childCounts', () => {
@@ -32,15 +35,6 @@ describe('childCounts', () => {
     expect(counts.get('r')).toEqual({ children: 2, grandChildren: 3 });
     expect(counts.get('a')).toEqual({ children: 2, grandChildren: 0 });
     expect(counts.get('x')).toEqual({ children: 0, grandChildren: 0 });
-  });
-
-  it('leaves out a parent on the wrong level and one in another domain', () => {
-    const counts = childCounts([
-      useCase('r', 1, 'DOS-1'),
-      useCase('wrong', 3, 'L3-1', ['DOS-1']),
-      useCase('mobile', 2, 'M-1', ['DOS-1'], 'mobile-attack'),
-    ]);
-    expect(counts.get('r')).toEqual({ children: 0, grandChildren: 0 });
   });
 
   it('counts a parent named twice, and a grandchild under two children, once', () => {

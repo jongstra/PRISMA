@@ -111,10 +111,10 @@ describe('UseCaseTable', () => {
     expect(cell(2, 'Visibility').find('.uneditable').exists()).toBe(true); // calculated from the levels below
 
     const useCase = magma.useCasesOnLevel(1, domain).at(-1)!;
-    magma.updateUseCase(useCase.uid, { inImpact: 50, thrImpact: 20, outImpact: 30 } as never);
+    magma.updateUseCase(useCase.uid, { inImpact: 50, thrImpact: 20, outImpact: 30 });
     await table.vm.$nextTick();
     expect(cell(2, 'IN Impact').classes()).toContain('normal');
-    magma.updateUseCase(useCase.uid, { outImpact: 40 } as never);
+    magma.updateUseCase(useCase.uid, { outImpact: 40 });
     await table.vm.$nextTick();
     expect(cell(2, 'IN Impact').classes()).toContain('needs-attention'); // light red, see the styles
   });

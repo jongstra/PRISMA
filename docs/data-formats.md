@@ -76,7 +76,7 @@ PRISMA replaces only domains with at least one accepted row. Before replacing ex
 - First, the whole file is checked: it must be valid YAML, a list of use cases, and contain use cases for at least one supported domain. Otherwise nothing changes.
 - A use case with a problem is skipped and listed in the summary: for example a missing or duplicate ID, an ID with a space or a comma or the ID `none` (as in the sheets; spaces around an ID are left out), an unknown domain, level or technique, a percentage that is not a plain number from 0 to 100, a use case that is its own (indirect) parent, or a use case of your own marked `permanent`.
 - A parent ID that does not exist, a parent that is not on the level above (it does not count the use case in its scores), more than one parent, or impacts that are filled in but do not add up to 100, is loaded with a warning.
-- Repeated parent IDs count once. Deleting a parent removes its links from children in that domain. Undo restores those links. Automatically generated IDs skip existing IDs and unresolved parent references.
+- Repeated parent IDs count once. Deleting a parent removes its links from children in that domain. Undo restores those links. If an edit makes a case its own direct or indirect parent, Save identifies the cycle. Correct a link in that cycle and save again. Automatically generated IDs skip existing IDs and unresolved parent references.
 - PRISMA supplies the permanent IN and THR use cases and skips them in the file.
 - PRISMA calculates the scores of L1 and L2, the `weight` and the risk itself. **Save MaGMa YAML** also writes the scores and the `weight` (and `impact`, the same as `weight`), for information only; the risk is not saved.
 - An empty percentage counts as 0%. A `.nan` from an older version of PRISMA counts as empty.
@@ -84,6 +84,8 @@ PRISMA replaces only domains with at least one accepted row. Before replacing ex
 **Size:** the sheets are tested with 1,000 L3 rules: typing in them and deleting a whole sheet stay immediate (the browser smoke tests check typing).
 
 ## Excel files
+
+Both converters check `.xlsx` input cells for Excel errors before reading values. They preserve text identifiers such as `007` and stop before writing if two rules would receive the same ID after splitting by technique. Save legacy `.xls` files as `.xlsx` first.
 
 **The MaGMa template** ([`templates/`](../templates/)) is converted by `tools/convert_magma_excel.py`, which reads three sheets:
 
@@ -95,6 +97,6 @@ PRISMA replaces only domains with at least one accepted row. Before replacing ex
 
 - Fractions (0.95) become percentages (95). An L3 rule with a visibility other than 0 gets `visibilityFromAttackTechniqueOverride: true`.
 - A rule with several techniques ("T1059, T1105") becomes one use case per technique, with A, B, … added to its ID and name. Each of them counts in the average of its L2, so the rule counts once per technique, while the template counts it once ([calculations](calculations.md#2-magma-scores)).
-- Empty rows, the template's example row (text in square brackets) and the IN and THR rows of the L1 sheet are skipped. An L2 or L3 row without an ID stops the conversion. Excel errors such as `#N/A` in imported columns on any of the three sheets stop conversion and report the sheet and cell address. The converter reads `.xlsx` workbooks.
+- Empty rows, the template's example row (text in square brackets) and the IN and THR rows of the L1 sheet are skipped. An L2 or L3 row without an ID stops the conversion. Excel errors such as `#N/A` in imported columns on any of the three sheets stop conversion and report the sheet and cell address.
 
 **A list of detection rules** is converted by `tools/convert_manual_excel.py`: a CSV file (separated by `;`) or an Excel file with the columns `displayName`, `Implementation` (a fraction) and `techniques` (a list, such as `['T1059', 'T1105']`). Each rule becomes an L3 use case without a parent, with the IDs UC1, UC2, …, split per technique as above. An empty `Implementation` stays empty (0%). A row without a name, with an `Implementation` that is not a fraction from 0 to 1, or with techniques that are not such a list stops the conversion, with a list of those rows.

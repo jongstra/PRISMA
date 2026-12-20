@@ -12,26 +12,16 @@ import sys
 
 import pandas as pd
 
-from common import int_to_letter, save_to_yaml
+from common import read_excel_sheets, save_to_yaml, split_rule
+
+
+COLUMNS = ['displayName', 'Implementation', 'techniques']
 
 
 def load_data(file_path):
-    """
-    Load data from a CSV or XLSX file.
-    
-    Args:
-        file_path (str): The path to the input file.
-        
-    Returns:
-        pd.DataFrame: The loaded data as a DataFrame.
-    """
-    file_path = str(file_path)
-    if file_path.endswith('.csv'):
-        return pd.read_csv(file_path, sep=';', engine='python')
-    elif file_path.endswith('.xlsx') or file_path.endswith('.xls'):
-        return pd.read_excel(file_path)
-    else:
-        raise ValueError("Unsupported file format. Please provide a CSV or XLSX file.")
+    if str(file_path).lower().endswith('.csv'):
+        return pd.read_csv(file_path, sep=';', dtype=object, keep_default_na=False, na_values=[''])
+    return read_excel_sheets(file_path, {0: COLUMNS})[0]
 
 
 def read_implementation(value):
@@ -82,11 +72,10 @@ def process_data(df, domain):
 
     usecases = []
     problems = []
-    needed = ['displayName', 'Implementation', 'techniques']
-    missing = [column for column in needed if column not in df.columns]
+    missing = [column for column in COLUMNS if column not in df.columns]
     if missing:
         raise ValueError(f"Nothing was converted: the list has no column {', '.join(missing)}; "
-                         f"it needs the columns {', '.join(needed[:-1])} and {needed[-1]}.")
+                         f"it needs the columns {', '.join(COLUMNS[:-1])} and {COLUMNS[-1]}.")
 
     for index, row in df.iterrows():
         name_base = '' if pd.isnull(row.displayName) else str(row.displayName).strip()
@@ -100,22 +89,7 @@ def process_data(df, domain):
             problems.append(f'row {index + 2}: {problem}')
             continue
 
-        # A rule without techniques gets an empty technique, so it still becomes a use case.
-        if techniques == []:
-            techniques = ['']
-
-        # Process all rows. Create a usecase for each row, or multiple usecases when multiple techniques are present.
-        usecase_has_multiple_techniques = len(techniques) > 1
-        for i, technique in enumerate(techniques):
-
-            # Create a name and id for the use case, based on whether the use case has multiple techniques and has to be split up.
-            if usecase_has_multiple_techniques:
-                name = name_base + ' - ' + int_to_letter(i).upper()
-                id = id_base + int_to_letter(i).upper()
-            else:
-                name = name_base
-                id = id_base
-            
+        for id, name, technique in split_rule(id_base, name_base, techniques or ['']):
             usecase = {
                 'domain': domain,
                 'level': 3,

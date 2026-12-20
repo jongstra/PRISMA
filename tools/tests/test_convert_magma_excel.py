@@ -4,6 +4,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 import pandas as pd
 import pytest
+import yaml
 
 import convert_magma_excel as magma_excel
 
@@ -37,6 +38,38 @@ def test_native_excel_errors_stop_conversion_before_values_are_lost(tmp_path):
         magma_excel.convert(source, output, DOMAIN)
     for address in ('E3', 'I3', 'P3'):
         assert f'{address} contains the Excel error {sheet[address].value}' in str(error.value)
+    assert output.read_text() == 'existing data'
+
+
+def test_text_ids_and_parent_references_survive_excel_and_yaml(tmp_path):
+    book = load_workbook(TEMPLATE)
+    sheet = book['L3 UC']
+    identifiers = ['007', '7', '008', '1e10']
+    for i, identifier in enumerate(identifiers, 3):
+        sheet[f'F{i}'] = identifier
+        sheet[f'G{i}'] = 'NA'
+        sheet[f'E{i}'] = '008'
+    source, output = tmp_path / 'ids.xlsx', tmp_path / 'ids.yaml'
+    book.save(source)
+    magma_excel.convert(source, output, DOMAIN)
+    text = output.read_text()
+    rules = [row for row in yaml.safe_load(text) if row['level'] == 3]
+    assert [row['id'] for row in rules] == identifiers
+    assert all(row['parentIds'] == ['008'] and row['name'] == 'NA' for row in rules)
+    # YAML 1.2 reads 008 and 1e10 as numbers unless quoted.
+    assert "id: '008'" in text and "id: '1e10'" in text
+
+
+def test_a_split_rule_cannot_take_another_rules_id(tmp_path):
+    book = load_workbook(TEMPLATE)
+    sheet = book['L3 UC']
+    sheet['F3'], sheet['G3'], sheet['I3'] = 'R', 'Two techniques', 'T1059, T1105'
+    sheet['F4'], sheet['G4'], sheet['I4'] = 'RA', 'Another rule', 'T1498'
+    source, output = tmp_path / 'collision.xlsx', tmp_path / 'previous.yaml'
+    book.save(source)
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match='Duplicate use case ID "RA"'):
+        magma_excel.convert(source, output, DOMAIN)
     assert output.read_text() == 'existing data'
 
 

@@ -48,8 +48,12 @@ onMounted(() => window.addEventListener('keydown', onKeydown));
 onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
 const exportYaml = () => {
-  downloadFile(writeMagmaFile(magma.domainSortedUseCases), 'magma_data.yaml', 'text/yaml');
-  magma.markAsSaved();
+  try {
+    downloadFile(writeMagmaFile(magma.domainSortedUseCases), 'magma_data.yaml', 'text/yaml');
+    magma.markAsSaved();
+  } catch (error) {
+    Swal.fire({ icon: 'error', titleText: 'The file was not saved', text: (error as Error).message });
+  }
 };
 
 // Preview only domains with accepted rows. Ask before replacing existing work, then report any problems.

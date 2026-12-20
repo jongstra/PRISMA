@@ -213,9 +213,11 @@ const averageText = (column: UseCaseColumn) =>
 // Adds empty use cases at the bottom of the sheet: one, or 5 or 10 at once (as one undo step).
 const addUseCases = (count: number) => {
   magma.recordStep(count > 1 ? `Add ${count} use cases to ${props.sheet}` : `Add a use case to ${props.sheet}`);
-  for (let added = 0; added < count; added++) {
-    magma.addNewUseCase(level.value, tactics.domain);
-  }
+  magma.batchEdit(() => {
+    for (let added = 0; added < count; added++) {
+      magma.addNewUseCase(level.value, tactics.domain);
+    }
+  });
 };
 const ADD_MORE = [5, 10];
 

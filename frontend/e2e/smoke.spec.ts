@@ -547,6 +547,9 @@ test('MaGMa waits for the catalog and imports all demo rules after a retry', asy
   expect(saved.filter((row) => row.level === 3)).toHaveLength(62);
 });
 
+const warnsOnLeave = (page: Page) =>
+  page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+
 test('loading Mobile preserves the warning for unsaved Enterprise edits until export', async ({ page }) => {
   await openApp(page);
   await openPage(page, 'MaGMa');
@@ -556,10 +559,56 @@ test('loading Mobile preserves the warning for unsaved Enterprise edits until ex
     mimeType: 'text/yaml',
     buffer: Buffer.from('- {domain: mobile-attack, level: 3, id: M}'),
   });
-  const warns = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
-  expect(await warns()).toBe(true);
+  expect(await warnsOnLeave(page)).toBe(true);
   await saveMagmaFile(page);
-  expect(await warns()).toBe(false);
+  expect(await warnsOnLeave(page)).toBe(false);
+  const draft = page.locator('textarea[data-field="id"]:enabled').first();
+  await draft.fill('Pending');
+  expect(await warnsOnLeave(page)).toBe(true);
+  await draft.press('Escape');
+  expect(await warnsOnLeave(page)).toBe(false);
+});
+
+test('a cycle from the picker or paste blocks export and keeps the unsaved warning', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openApp(page);
+  await openPage(page, 'MaGMa');
+  const domain = 'enterprise-attack';
+  await page.locator('#importYamlFile').setInputFiles({
+    name: 'cycle.yaml',
+    mimeType: 'text/yaml',
+    buffer: Buffer.from(
+      stringify([
+        { domain, level: 2, id: 'P', parentIds: ['R'] },
+        { domain, level: 3, id: 'R' },
+      ]),
+    ),
+  });
+  // Wait for the dialog to return focus before opening a picker or using the clipboard.
+  const dismiss = async (trigger: Locator) => {
+    await page.getByRole('button', { name: 'OK' }).click();
+    await expect(trigger).toBeFocused();
+  };
+  await dismiss(page.getByRole('link', { name: 'MaGMa' }));
+  await openTab(page, 'L3');
+  const parent = page.locator('td[data-cell$=":parentIds"] .current');
+  await parent.click();
+  await page.getByRole('option').filter({ hasText: 'P' }).first().click();
+  const blocked = async (path: string) => {
+    await page.getByText('Save MaGMa YAML').click();
+    await expect(message(page, path)).toBeVisible();
+    await dismiss(page.getByRole('button', { name: 'Save MaGMa YAML' }));
+    expect(await warnsOnLeave(page)).toBe(true);
+  };
+  await blocked('P → R → P');
+  await parent.focus();
+  await page.evaluate(() => navigator.clipboard.writeText('R'));
+  await page.keyboard.press('ControlOrMeta+v');
+  await blocked('R → R');
+  await page.locator('.undo-button').click();
+  await page.locator('.undo-button:enabled').click();
+  expect(await warnsOnLeave(page)).toBe(false);
+  await saveMagmaFile(page);
 });
 
 test('a bulk assignment to an unnamed parent opens again with every link intact', async ({ page }) => {

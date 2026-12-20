@@ -10,7 +10,7 @@ import sys
 
 import pandas as pd
 
-from common import int_to_letter, save_to_yaml
+from common import EXCEL_ERRORS, read_excel_sheets, save_to_yaml, split_rule
 
 
 # Ignore calculated columns that PRISMA does not import, such as the Excel risk score.
@@ -21,30 +21,10 @@ INPUT_COLUMNS = {
     'L3 UC': {'Rule Identifier', 'Technical Use Case Name', 'Use Case Description', 'L2 Use Case Identifier',
               'ATT&CK techniques', 'Visibility %', 'Implementation %', 'Effectiveness %', 'Log source type'},
 }
-EXCEL_ERRORS = {'#N/A', '#REF!', '#VALUE!', '#NAME?', '#DIV/0!', '#NUM!', '#NULL!'}
 
 
 def load_data(file_path):
-    """Check Excel errors before pandas turns them into indistinguishable blank cells."""
-    if not str(file_path).lower().endswith('.xlsx'):
-        raise ValueError('Please save the MaGMa template as an XLSX file.')
-
-    with pd.ExcelFile(file_path, engine='openpyxl') as workbook:
-        for name, columns in INPUT_COLUMNS.items():
-            rows = workbook.book[name].iter_rows()
-            # L1 has a title row above the column labels.
-            header = next((row for row in rows if any(cell.value in columns for cell in row)), None)
-            if header is None:
-                raise ValueError(f"No MaGMa column headings found in sheet '{name}'.")
-            inputs = [i for i, cell in enumerate(header) if ' '.join(str(cell.value).split()) in columns]
-            problems = []
-            for row in rows:
-                for i in inputs:
-                    cell = row[i]
-                    if cell.data_type == 'e' or cell.value in EXCEL_ERRORS:
-                        problems.append(f'{cell.coordinate} contains the Excel error {cell.value}')
-            raise_for_problems(name, problems)
-        return pd.read_excel(workbook, sheet_name=list(INPUT_COLUMNS))
+    return read_excel_sheets(file_path, INPUT_COLUMNS)
 
 
 def text_cell(value):
@@ -77,19 +57,7 @@ def raise_for_problems(sheet_name, problems):
         raise ValueError(f"Nothing was converted, because of these rows in sheet '{sheet_name}':\n" + '\n'.join(problems))
 
 
-# Process the L1 data to convert it into a list of dictionaries, representing the desired YAML format.
 def process_data_L1(df, domain):
-    """
-    Process the DataFrame to create a list of dictionaries in the desired YAML format.
-
-    Args:
-        df (pd.DataFrame): The input DataFrame.
-        domain (str): the ATT&CK domain that all use cases are assigned to.
-
-    Returns:
-        list: A list of dictionaries representing the YAML usecase entries.
-    """
-
     # The column headers are in the second row of the sheet. Use them as column names, without line breaks and double spaces.
     header_index = df.index[(df == 'L1 Use Case Identifier').any(axis=1)][0]
     df = df.loc[header_index + 1:].set_axis([' '.join(str(header).split()) for header in df.loc[header_index]], axis=1)
@@ -105,7 +73,6 @@ def process_data_L1(df, domain):
                 break
             continue  # Rows without an ID above the business risks are section headers.
 
-        # Process all rows. Create a usecase for each row.
         usecase = {
             'domain': domain,
             'level': 1,
@@ -125,19 +92,7 @@ def process_data_L1(df, domain):
     return usecases
 
 
-# Process the L2 data to convert it into a list of dictionaries, representing the desired YAML format.
 def process_data_L2(df, domain):
-    """
-    Process the DataFrame to create a list of dictionaries in the desired YAML format.
-
-    Args:
-        df (pd.DataFrame): The input DataFrame.
-        domain (str): the ATT&CK domain that all use cases are assigned to.
-
-    Returns:
-        list: A list of dictionaries representing the YAML usecase entries.
-    """
-
     usecases = []
     problems = []
 
@@ -155,7 +110,6 @@ def process_data_L2(df, domain):
             problems.append(f'row {index + 2}: {problem}')
             continue
 
-        # Process all rows. Create a usecase for each row.
         usecase = {
             'domain': domain,
             'level': 2,
@@ -171,19 +125,7 @@ def process_data_L2(df, domain):
     return usecases
 
 
-# Process the L3 data to convert it into a list of dictionaries, representing the desired YAML format.
 def process_data_L3(df, domain):
-    """
-    Process the DataFrame to create a list of dictionaries in the desired YAML format.
-
-    Args:
-        df (pd.DataFrame): The input DataFrame.
-        domain (str): the ATT&CK domain that all use cases are assigned to.
-
-    Returns:
-        list: A list of dictionaries representing the YAML usecase entries.
-    """
-
     usecases = []
     problems = []
 
@@ -210,22 +152,7 @@ def process_data_L3(df, domain):
             problems.append(f'row {index + 2}: {problem}')
             continue
 
-        # A use case without a technique gets the technique 'none', like a new L3 use case in PRISMA.
-        if not techniques:
-            techniques = ['none']
-
-        # Process all rows. Create a usecase for each row, or multiple usecases when multiple techniques are present.
-        usecase_has_multiple_techniques = len(techniques) > 1
-        for i, technique in enumerate(techniques):
-
-            # Create a name and id for the use case, based on whether the use case has multiple techniques and has to be split up.
-            if usecase_has_multiple_techniques:
-                name = name_base + ' - ' + int_to_letter(i).upper()
-                id = id_base + int_to_letter(i).upper()
-            else:
-                name = name_base
-                id = id_base
-
+        for id, name, technique in split_rule(id_base, name_base, techniques or ['none']):
             usecase = {
                 'domain': domain,
                 'level': 3,

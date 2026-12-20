@@ -72,7 +72,7 @@ export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, ch
     event.clipboardData?.setData('text/plain', formatCopiedCells(cells));
     const cut = event.type === 'cut';
     if (cut) {
-      emptyCells(useCases, copiedColumns);
+      magma.batchEdit(() => emptyCells(useCases, copiedColumns));
     }
     if (block) {
       copiedNote.value = `${useCases.length * copiedColumns.length} cells ${cut ? 'cut' : 'copied'}`;
@@ -190,7 +190,7 @@ export function useSheetClipboard(grid: SheetGrid, selection: SheetSelection, ch
     if (oneValue) {
       pasteOne(useCase, column, cells[0]![0]!);
     } else {
-      pasteBlock(useCase, column, cells);
+      magma.batchEdit(() => pasteBlock(useCase, column, cells));
     }
   };
 

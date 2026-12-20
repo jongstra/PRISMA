@@ -13,7 +13,7 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import { tacticsStore } from '@/stores/tactics';
 import { recalculateUseCases } from '@/domain/magma/calculations';
-import { isChildOf } from '@/domain/magma/hierarchy';
+import { indexChildren } from '@/domain/magma/hierarchy';
 import {
   visibilityFromTechnique,
   type TypedPercentage,
@@ -30,7 +30,6 @@ type UpdatedFields = Partial<
   Pick<
     UseCase,
     | 'name'
-    | 'id'
     | 'description'
     | 'dataSource'
     | 'parentIds'
@@ -64,6 +63,7 @@ export const magmaStore = defineStore('magma', {
     heatmapOnlyWithUseCases: false, // the heatmap only shows the techniques with L3 use cases
     savedUseCases: {} as Record<string, string>, // last saved input per domain
     sheetSorts: {} as Partial<Record<SheetLevel, SheetSort | null>>, // the column each sheet is sorted by
+    batching: false,
     history: emptyHistory<string>(), // the undo history: copies of the use cases (as JSON) from before each change
   }),
 
@@ -79,7 +79,8 @@ export const magmaStore = defineStore('magma', {
         state.useCases.find((useCase) => useCase.id === id && useCase.domain === domain);
     },
     getUseCaseByUid(state) {
-      return (uid: string) => state.useCases.find((useCase) => useCase.uid === uid);
+      const byUid = new Map(state.useCases.map((row) => [row.uid, row]));
+      return (uid: string) => byUid.get(uid);
     },
     // The use cases on a level (1, 2 or 3), in a domain or in all domains.
     useCasesOnLevel(state) {
@@ -101,22 +102,11 @@ export const magmaStore = defineStore('magma', {
           state.useCases.filter((row) => row.domain === domain).flatMap((row) => [row.id, ...(row.parentIds ?? [])]),
         );
     },
-    // The children of a use case (see isChildOf in domain/magma/hierarchy.ts).
-    getChildUseCases(state) {
-      return (useCase: UseCase) => state.useCases.filter((child) => isChildOf(child, useCase));
-    },
-    // The use cases in a domain that name an ID as their parent, whatever their level: a rename moves them all along,
-    // also one on the wrong level (which does not count for that parent, see getChildUseCases).
-    useCasesWithParent(state) {
-      return (id: string, domain: string) =>
-        state.useCases.filter(
-          (useCase) => useCase.domain === domain && Array.isArray(useCase.parentIds) && useCase.parentIds.includes(id),
-        );
-    },
+    getChildUseCases: (state) => indexChildren(state.useCases),
     getGrandChildUseCases() {
       return (useCase: UseCase) => {
         // A rule with two parents under the same use case is listed once.
-        const grandChildUseCases = this.getChildUseCases(useCase).flatMap((child) => this.getChildUseCases(child));
+        const grandChildUseCases = this.getChildUseCases(useCase).flatMap(this.getChildUseCases);
         return [...new Set(grandChildUseCases)];
       };
     },
@@ -172,27 +162,28 @@ export const magmaStore = defineStore('magma', {
 
       // Add the new use case to the store, and recalculate (a new L1 use case gets a risk straight away).
       this.useCases.push(useCase);
-      this.recalculateAll();
+      if (!this.batching) this.recalculateAll();
     },
 
     // Removes the use cases, and recalculates the values that depended on them once, also for a whole sheet. Their
     // child use cases are kept and lose their parent; the sheet says which (see useSheetDelete.ts).
     removeUseCasesByUid(uids: string[]) {
-      const byUid = new Map(this.useCases.map((row) => [row.uid, row]));
+      const deleted = new Set(uids);
       const removed = new Set<string>();
       for (const uid of uids) {
-        const row = byUid.get(uid);
+        const row = this.getUseCaseByUid(uid);
         if (!row) throw new Error(`No use case with uid "${uid}" exists.`);
         removed.add(`${row.domain}|${row.id}`);
       }
-      for (const uid of uids) byUid.delete(uid);
-      this.useCases = [...byUid.values()];
+      this.useCases = this.useCases.filter((row) => !deleted.has(row.uid));
       for (const row of this.useCases) {
-        if (!row.parentIds?.some((id) => removed.has(`${row.domain}|${id}`))) continue;
-        row.parentIds = row.parentIds.filter((id) => !removed.has(`${row.domain}|${id}`));
-        if (!row.parentIds.length) delete row.parentIds;
+        if (!row.parentIds) continue;
+        const kept = row.parentIds.filter((id) => !removed.has(`${row.domain}|${id}`));
+        if (kept.length === row.parentIds.length) continue;
+        if (kept.length) row.parentIds = kept;
+        else delete row.parentIds;
       }
-      this.recalculateAll();
+      if (!this.batching) this.recalculateAll();
     },
 
     // Why renaming a use case to newId is refused, or null when it can be renamed (also when the ID stays the same).
@@ -223,29 +214,8 @@ export const magmaStore = defineStore('magma', {
       return null;
     },
 
-    // Rename a use case. Its child use cases (in the same domain) move along to the new ID. Returns a message explaining
-    // why the rename is refused (see renameProblem), or null when the use case was renamed.
-    renameUseCase(uid: string, newId: string): string | null {
-      const problem = this.renameProblem(uid, newId);
-      const useCase = this.getUseCaseByUid(uid);
-      const id = newId.trim();
-      if (problem || !useCase || id === useCase.id) {
-        return problem;
-      }
-
-      // Move the children along, unless another use case still has the old ID (then they keep that parent).
-      const oldId = useCase.id;
-      const oldIdStillUsed = this.useCases.some(
-        (other) => other !== useCase && other.domain === useCase.domain && other.id === oldId,
-      );
-      useCase.id = id;
-      if (!oldIdStillUsed) {
-        for (const child of this.useCasesWithParent(oldId, useCase.domain)) {
-          child.parentIds = child.parentIds!.map((parentId) => (parentId === oldId ? id : parentId));
-        }
-      }
-      this.recalculateAll();
-      return null;
+    renameUseCase(uid: string, id: string): string | null {
+      return this.renameUseCases([{ uid, id }]);
     },
 
     // Renames several use cases in one go, such as a selection that gets lettered IDs (THR-1-E, THR-1-F …): a new ID may
@@ -253,29 +223,41 @@ export const magmaStore = defineStore('magma', {
     // renamed), or null.
     renameUseCases(renames: { uid: string; id: string }[]): string | null {
       const uids = renames.map((rename) => rename.uid);
-      const newIds = renames.map((rename) => rename.id.trim());
-      for (const [index, rename] of renames.entries()) {
-        const problem = this.renameProblem(rename.uid, rename.id, uids);
-        if (problem) {
-          return problem;
+      // Match old IDs per domain, including references on the wrong level. Swaps must happen simultaneously.
+      const replacements = new Map<string, string>();
+      const taken = new Set<string>();
+      for (const { uid, id } of renames) {
+        const problem = this.renameProblem(uid, id, uids);
+        if (problem) return problem;
+        const row = this.getUseCaseByUid(uid)!;
+        const target = `${row.domain}|${id.trim()}`;
+        if (taken.has(target)) {
+          return `A use case with ID "${id.trim()}" already exists in this domain. Choose another ID.`;
         }
-        if (newIds.indexOf(newIds[index]!) !== index) {
-          return `A use case with ID "${newIds[index]}" already exists in this domain. Choose another ID.`;
+        taken.add(target);
+        replacements.set(`${row.domain}|${row.id}`, id.trim());
+      }
+      for (const row of this.useCases) {
+        const renamed = (id: string) => replacements.get(`${row.domain}|${id}`) ?? id;
+        row.id = renamed(row.id);
+        if (row.parentIds?.some((id) => renamed(id) !== id)) {
+          row.parentIds = [...new Set(row.parentIds.map(renamed))];
         }
       }
-
-      // The children are found by the old IDs, before any of them changes.
-      const useCases = uids.map((uid) => this.getUseCaseByUid(uid)!);
-      const newIdOf = new Map(useCases.map((useCase, index) => [useCase.id, newIds[index]!]));
-      const children = new Set(useCases.flatMap((useCase) => this.useCasesWithParent(useCase.id, useCase.domain)));
-      useCases.forEach((useCase, index) => {
-        useCase.id = newIds[index]!;
-      });
-      for (const child of children) {
-        child.parentIds = child.parentIds!.map((parentId) => newIdOf.get(parentId) ?? parentId);
-      }
-      this.recalculateAll();
+      if (!this.batching) this.recalculateAll();
       return null;
+    },
+
+    // Keep edits visible to subsequent cells (for example Override before Visibility) and calculate once at the end.
+    batchEdit(edit: () => void) {
+      if (this.batching) return edit();
+      this.batching = true;
+      try {
+        edit();
+      } finally {
+        this.batching = false;
+        this.recalculateAll();
+      }
     },
 
     // Recalculate the derived values (weight, potential, L1/L2 averages and L1 risks) of all use cases in all domains,
@@ -295,7 +277,7 @@ export const magmaStore = defineStore('magma', {
         if ('attackTechniqueId' in updatedFields || 'visibilityFromAttackTechniqueOverride' in updatedFields) {
           takeTechniqueVisibility(useCase);
         }
-        this.recalculateAll();
+        if (!this.batching) this.recalculateAll();
       }
     },
 

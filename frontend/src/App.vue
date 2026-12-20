@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 import { tacticsStore } from '@/stores/tactics';
+import { hasIdDraft } from '@/components/magma/undoKeys';
 import { magmaStore } from '@/stores/magma';
 import PageScrollbar from '@/components/common/PageScrollbar.vue';
 const tactics = tacticsStore();
@@ -19,7 +20,7 @@ onMounted(loadCatalog);
 
 // Ask for confirmation when leaving or refreshing the page would lose MaGMa work: changes since the last load or save.
 const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-  if (magma.hasUnsavedChanges()) {
+  if (hasIdDraft(document.activeElement) || magma.hasUnsavedChanges()) {
     event.preventDefault();
   }
 };
