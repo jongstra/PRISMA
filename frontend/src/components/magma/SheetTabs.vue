@@ -48,8 +48,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 const exportYaml = () => {
   try {
     downloadFile(writeMagmaFile(magma.domainSortedUseCases), 'magma_data.yaml', 'text/yaml');
-    magma.markAsSaved();
+    magma.rememberDownload();
   } catch (error) {
+    magma.pendingDownload = {};
     Swal.fire({ icon: 'error', titleText: 'The file was not saved', text: (error as Error).message });
   }
 };
@@ -193,6 +194,11 @@ const importYaml = async (event: Event) => {
     </button>
     <button type="button" class="save-button" @click="exportYaml">Save MaGMa YAML</button>
   </div>
+  <div v-if="Object.keys(magma.pendingDownload).length" class="download-reminder" role="status">
+    <span>Check Downloads, then confirm you received the latest YAML file.</span>
+    <button type="button" class="confirm-file" @click="magma.confirmDownload()">I have the file</button>
+    <button type="button" aria-label="Dismiss download reminder" @click="magma.pendingDownload = {}">&times;</button>
+  </div>
 </template>
 
 <style scoped>
@@ -203,6 +209,42 @@ const importYaml = async (event: Event) => {
   display: flex;
   align-items: center;
   max-width: 960px;
+}
+
+.download-reminder {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 960px;
+  margin-top: 5px;
+  padding: 4px 6px;
+  background: var(--color-menu-bar);
+  color: var(--color-menu-text);
+  border-radius: var(--radius-box);
+  font-size: 13px;
+  text-align: left;
+}
+
+.download-reminder button {
+  font: inherit;
+  min-width: 24px;
+  padding: 4px 7px;
+  border: none;
+  border-radius: 4px;
+  white-space: nowrap;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.download-reminder .confirm-file {
+  background: var(--color-accent);
+  color: white;
+}
+
+.download-reminder button:hover {
+  text-decoration: underline;
 }
 
 /* The tabs are a menu bar like the two in the header (App.vue): one grey box, the chosen tab a purple button, and a thin

@@ -71,7 +71,7 @@ Do not refresh the page: without the DeTT&CT file most risks show 100%.
 
 Coming from Excel? Copy and paste into the sheets, or convert the [MaGMa Excel template](templates/) or a list of rules with the scripts in [`tools/`](tools/). There is no Sigma or SIEM import.
 
-PRISMA keeps no history, and a reload clears your work: save it with **Save MaGMa YAML**, and keep it with your DeTT&CT file to compare later.
+Reloading clears your work. Click **Save MaGMa YAML**, check Downloads for the latest file, then choose **I have the file** when prompted. Keep the YAML with your DeTT&CT file to compare later.
 
 ## Security and privacy
 

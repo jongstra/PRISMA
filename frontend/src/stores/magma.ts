@@ -61,7 +61,8 @@ export const magmaStore = defineStore('magma', {
     heatmapFilterValue: 0,
     heatmapSearchQuery: '' as string,
     heatmapOnlyWithUseCases: false, // the heatmap only shows the techniques with L3 use cases
-    savedUseCases: {} as Record<string, string>, // last saved input per domain
+    savedUseCases: {} as Record<string, string>, // last loaded or confirmed input per domain
+    pendingDownload: {} as Record<string, string>, // changes in the latest requested download
     sheetSorts: {} as Partial<Record<SheetLevel, SheetSort | null>>, // the column each sheet is sorted by
     batching: false,
     history: emptyHistory<string>(), // the undo history: copies of the use cases (as JSON) from before each change
@@ -320,7 +321,10 @@ export const magmaStore = defineStore('magma', {
       rows.forEach(takeTechniqueVisibility);
       recalculateUseCases(rows);
       this.useCases = [...this.useCases.filter((row) => !domains.includes(row.domain)), ...rows];
-      this.markAsSaved(domains);
+      for (const domain of domains) {
+        this.savedUseCases[domain] = this.userInput(domain);
+        delete this.pendingDownload[domain];
+      }
       this.sheetSorts = {};
       const kept = (step: Step<string>) => !domains.includes(step.place.domain);
       this.history = { undo: this.history.undo.filter(kept), redo: this.history.redo.filter(kept), group: null };
@@ -409,9 +413,20 @@ export const magmaStore = defineStore('magma', {
       );
     },
 
-    // Remember what the user had entered at a load or save, so the page can warn before closing with unsaved changes.
-    markAsSaved(domains = SUPPORTED_DOMAINS) {
-      for (const domain of domains) this.savedUseCases[domain] = this.userInput(domain);
+    // A browser can cancel a download silently. Confirmation applies to the exported inputs,
+    // even if the user has since edited the sheet or loaded a different domain.
+    rememberDownload() {
+      const pending: Record<string, string> = {};
+      for (const domain of SUPPORTED_DOMAINS) {
+        const input = this.userInput(domain);
+        if (input !== (this.savedUseCases[domain] ?? '[]')) pending[domain] = input;
+      }
+      this.pendingDownload = pending;
+    },
+
+    confirmDownload() {
+      Object.assign(this.savedUseCases, this.pendingDownload);
+      this.pendingDownload = {};
     },
 
     // Whether the user changed the use cases since the last load or save (or, before that, added any).

@@ -33,6 +33,8 @@ data_sources:
 
 A YAML list of use cases. **Save MaGMa YAML** writes all domains. **Load MaGMa YAML** waits for the ATT&CK catalog so it can check technique IDs. If the catalog fails to load, use **Retry** to keep your current work.
 
+**Save MaGMa YAML** starts a download in one click. If you have unsaved changes, check that the latest file has arrived in Downloads, then choose **I have the file**. Dismissing the reminder keeps the warning active. If the file is missing, keep the tab open and try Save again. Confirming covers only the latest export. Edits made afterwards stay unsaved.
+
 Save requires at least one user-created or imported row across all domains. If only IN and THR remain, PRISMA explains why there is nothing to download. You can still undo a deletion.
 
 PRISMA replaces only domains with at least one accepted row. Before replacing existing work, it asks for confirmation and shows the accepted and rejected counts for a partial import. Other domains keep their rows, undo history and unsaved changes. If every row fails, nothing changes.

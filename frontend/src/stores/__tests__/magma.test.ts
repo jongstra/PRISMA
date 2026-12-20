@@ -457,7 +457,9 @@ describe('magma store: loading files written by hand', () => {
     magma.redo();
     expect(magma.getUseCaseById('Newer', mobile)).toBeDefined();
     expect(magma.hasUnsavedChanges()).toBe(true);
-    magma.markAsSaved();
+    magma.rememberDownload();
+    expect(magma.hasUnsavedChanges()).toBe(true);
+    magma.confirmDownload();
     expect(magma.hasUnsavedChanges()).toBe(false);
   });
 });
@@ -762,6 +764,19 @@ describe('magma store: the visibility of a rule from its technique', () => {
 });
 
 describe('magma store: unsaved changes (for the leave-page prompt)', () => {
+  it('keeps confirmations for untouched domains without overwriting a later import', () => {
+    const { magma } = setUpStores();
+    const mobile = 'mobile-attack';
+    magma.addNewUseCase(3, 'enterprise-attack');
+    magma.addNewUseCase(3, mobile);
+    magma.rememberDownload();
+    load(magma, [{ domain: mobile, level: 3, id: 'Replacement' }]);
+    expect(magma.hasUnsavedChanges()).toBe(true);
+    magma.confirmDownload();
+    expect(magma.hasUnsavedChanges()).toBe(false);
+    expect(magma.getUseCaseById('Replacement', mobile)).toBeDefined();
+  });
+
   it('has unsaved changes only when the use cases changed since they were last loaded or saved', () => {
     const { magma } = setUpStores();
     const domain = 'enterprise-attack';
@@ -779,7 +794,9 @@ describe('magma store: unsaved changes (for the leave-page prompt)', () => {
     expect(magma.hasUnsavedChanges()).toBe(false); // changed back
 
     magma.updateUseCase(useCase.uid, { implementation: 12 });
-    magma.markAsSaved();
+    magma.rememberDownload();
+    expect(magma.hasUnsavedChanges()).toBe(true);
+    magma.confirmDownload();
     expect(magma.hasUnsavedChanges()).toBe(false);
   });
 

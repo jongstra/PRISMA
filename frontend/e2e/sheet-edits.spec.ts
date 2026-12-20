@@ -341,6 +341,7 @@ test('a bulk rename matching the first ID warns before leaving and can be undone
   await openSheet(page);
   await column(page, 'name').first().fill('Previous edit');
   await saveMagmaFile(page);
+  await button(page, 'I have the file').click();
   expect(await beforeUnloadWarns(page)).toBe(false);
   await selectTwo(page, 'id');
   await page.keyboard.type('A');
@@ -381,6 +382,24 @@ for (const base of ['U', 'P']) {
     );
   });
 }
+
+test('confirming the latest download keeps later edits unsaved, including after navigation', async ({ page }) => {
+  await openSheet(page);
+  const name = column(page, 'name').first();
+  await name.fill('First export');
+  await saveMagmaFile(page);
+  await name.fill('Second export');
+  const latest: typeof rules = parse(await saveMagmaFile(page));
+  expect(latest.find((row) => row.id === 'A')?.name).toBe('Second export');
+  await name.fill('Later edit');
+  await page.getByRole('link', { name: 'DeTT&CT', exact: true }).click();
+  await page.getByRole('link', { name: 'MaGMa', exact: true }).click();
+  await button(page, 'I have the file').click();
+  expect(await beforeUnloadWarns(page)).toBe(true);
+  await button(page, 'Undo').click();
+  await expect(name).toHaveValue('Second export');
+  expect(await beforeUnloadWarns(page)).toBe(false);
+});
 
 test('Save explains an empty workspace without downloading a file or marking a deletion saved', async ({ page }) => {
   await openSheet(page, stringify([rules[0]]));

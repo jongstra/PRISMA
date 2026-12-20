@@ -588,7 +588,39 @@ test('MaGMa waits for the catalog and imports all demo rules after a retry', asy
 const warnsOnLeave = (page: Page) =>
   page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 
-test('loading Mobile preserves the warning for unsaved Enterprise edits until export', async ({ page }) => {
+test('a blocked download keeps the close warning and the edit available for retry', async ({ page }) => {
+  await openApp(page);
+  await openPage(page, 'MaGMa');
+  await page.getByRole('button', { name: '+ Add use case' }).click();
+  const name = page.locator('textarea[data-field="name"]:enabled').first();
+  await name.fill('Keep this edit');
+  // Simulate a browser that silently cancels a download after the page requests it.
+  await page.evaluate(() => {
+    const block = (event: MouseEvent) => {
+      if (event.target instanceof HTMLAnchorElement && event.target.download) {
+        event.preventDefault();
+        document.removeEventListener('click', block, true);
+      }
+    };
+    document.addEventListener('click', block, true);
+  });
+  const downloads: string[] = [];
+  page.on('download', (file) => downloads.push(file.suggestedFilename()));
+  await page.getByRole('button', { name: 'Save MaGMa YAML' }).click();
+  expect(await warnsOnLeave(page)).toBe(true);
+  await page.getByRole('button', { name: 'Dismiss download reminder' }).click();
+  expect(await warnsOnLeave(page)).toBe(true);
+  await expect(name).toHaveValue('Keep this edit');
+  expect(downloads).toEqual([]);
+  const retry: FileUseCase[] = parse(await saveMagmaFile(page));
+  expect(retry.find((row) => !row.permanent)?.name).toBe('Keep this edit');
+  await page.getByRole('button', { name: 'I have the file' }).click();
+  expect(await warnsOnLeave(page)).toBe(false);
+});
+
+test('loading Mobile preserves the warning for unsaved Enterprise edits until the download is confirmed', async ({
+  page,
+}) => {
   await openApp(page);
   await openPage(page, 'MaGMa');
   await page.getByRole('button', { name: '+ Add use case' }).click();
@@ -599,6 +631,8 @@ test('loading Mobile preserves the warning for unsaved Enterprise edits until ex
   });
   expect(await warnsOnLeave(page)).toBe(true);
   await saveMagmaFile(page);
+  expect(await warnsOnLeave(page)).toBe(true);
+  await page.getByRole('button', { name: 'I have the file' }).click();
   expect(await warnsOnLeave(page)).toBe(false);
   const draft = page.locator('textarea[data-field="id"]:enabled').first();
   await draft.fill('Pending');
