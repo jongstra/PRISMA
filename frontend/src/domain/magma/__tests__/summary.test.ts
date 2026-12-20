@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { average, businessRisks, cumulativeUseCases } from '../summary';
+import { businessRisks, cumulativeUseCases } from '../summary';
 
 const IN = { id: 'IN', uid: 'IN', permanent: true, weight: 41 };
 const THR = { id: 'THR', uid: 'THR', permanent: true, weight: 29 };
@@ -28,19 +28,5 @@ describe('cumulativeUseCases', () => {
 
   it('leaves out one that is missing', () => {
     expect(cumulativeUseCases([risk('DOS', 80), THR])).toEqual([THR]);
-  });
-});
-
-describe('average', () => {
-  it('averages percentages, also when they are typed in as text', () => {
-    expect(average([20, '40', 60])).toBe(40);
-  });
-
-  it('counts an empty score as 0', () => {
-    expect(average([50, '', null])).toBeCloseTo(16.667, 3);
-  });
-
-  it('is null without values, instead of NaN', () => {
-    expect(average([])).toBeNull();
   });
 });

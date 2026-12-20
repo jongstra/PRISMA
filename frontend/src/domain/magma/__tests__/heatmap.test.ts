@@ -23,6 +23,13 @@ describe('heatmapValue', () => {
     expect(heatmapValue(useCases, { ...none, implementation: true, effectiveness: true })).toBeCloseTo((80 + 20) / 2);
   });
 
+  it('keeps the same weight when exported rule IDs change the summation order', () => {
+    const rules = [57, 69, 74, 50].map((v, i) => l3('DABC'[i]!, [], v, 80, 75));
+    const sorted = [...rules].sort((a, b) => a.id.localeCompare(b.id));
+    expect(heatmapValue(rules, all)).toBe(37.5);
+    expect(heatmapValue(sorted, all)).toBe(37.5);
+  });
+
   it('supports visibility + effectiveness, which was missing (it showed visibility only)', () => {
     expect(heatmapValue(useCases, { ...none, visibility: true, effectiveness: true })).toBeCloseTo((50 + 50) / 2);
   });

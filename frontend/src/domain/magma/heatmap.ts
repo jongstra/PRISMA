@@ -1,5 +1,7 @@
 // Values for the MaGMa heatmap: per ATT&CK technique, based on the L3 use cases that detect it.
 
+import { average } from './calculations';
+
 export interface HeatmapMetrics {
   visibility: boolean;
   implementation: boolean;
@@ -28,11 +30,9 @@ export function heatmapValue(useCases: UseCaseLike[], metrics: HeatmapMetrics): 
   if (useCases.length === 0 || selected.length === 0) {
     return null;
   }
-  const total = useCases.reduce(
-    (sum, useCase) => sum + selected.reduce((product, metric) => product * fraction(useCase[metric]), 1),
-    0,
+  return average(
+    useCases.map((useCase) => selected.reduce((product, metric) => product * fraction(useCase[metric]), 1) * 100),
   );
-  return (total / useCases.length) * 100;
 }
 
 /** A technique of a tactic, for the score in the header of its heatmap column. */
@@ -60,11 +60,10 @@ export function tacticScore(techniques: TacticTechnique[], metrics: HeatmapMetri
   const counted = techniques.filter((technique) => technique.useCases.length > 0 || technique.detectable);
   const values = counted.map((technique) => heatmapValue(technique.useCases, metrics));
   const covered = values.filter((value): value is number => value !== null);
-  const average = (numbers: number[]) => numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
   return {
-    value: counted.length === 0 ? null : average(values.map((value) => value ?? 0)),
+    value: average(values),
     techniques: counted.length,
-    withUseCases: covered.length === 0 ? null : { value: average(covered), techniques: covered.length },
+    withUseCases: covered.length === 0 ? null : { value: average(covered)!, techniques: covered.length },
   };
 }
 

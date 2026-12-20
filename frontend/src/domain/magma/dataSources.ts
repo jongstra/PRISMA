@@ -1,5 +1,6 @@
 // Scores and counts per data source of L3 use cases, for the charts on the MaGMa Insights tab. A use case without a data
 // source, or with a data source field that was emptied in the sheet, is not counted.
+import { average } from './calculations';
 import { hasTechnique } from './techniques';
 
 export interface DataSourceMean {
@@ -26,18 +27,17 @@ export function meanPerDataSource(
   useCases: ({ dataSource?: string } & Partial<Record<Score, unknown>>)[],
   score: Score,
 ): DataSourceMean[] {
-  const totals = new Map<string, { sum: number; count: number }>();
+  const scores = new Map<string, unknown[]>();
   for (const useCase of useCases) {
     if (!hasDataSource(useCase.dataSource)) {
       continue;
     }
-    const total = totals.get(useCase.dataSource) ?? { sum: 0, count: 0 };
-    total.sum += Number(useCase[score]) || 0;
-    total.count += 1;
-    totals.set(useCase.dataSource, total);
+    const values = scores.get(useCase.dataSource) ?? [];
+    values.push(useCase[score]);
+    scores.set(useCase.dataSource, values);
   }
-  return [...totals]
-    .map(([dataSource, { sum, count }]) => ({ dataSource, mean: sum / count, count }))
+  return [...scores]
+    .map(([dataSource, values]) => ({ dataSource, mean: average(values)!, count: values.length }))
     .sort((a, b) => a.mean - b.mean);
 }
 

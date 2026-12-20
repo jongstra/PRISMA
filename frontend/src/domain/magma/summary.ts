@@ -13,10 +13,3 @@ export function businessRisks<T extends { id: string; permanent?: boolean; risk?
 export function cumulativeUseCases<T extends { id: string; permanent?: boolean }>(l1UseCases: T[]): T[] {
   return ['IN', 'THR'].flatMap((id) => l1UseCases.filter((useCase) => useCase.permanent && useCase.id === id));
 }
-
-/** The average of percentages (possibly typed in as text; an empty one counts as 0), or null when there are none. */
-export function average(values: unknown[]): number | null {
-  return values.length > 0
-    ? values.reduce<number>((sum, value) => sum + (Number(value) || 0), 0) / values.length
-    : null;
-}

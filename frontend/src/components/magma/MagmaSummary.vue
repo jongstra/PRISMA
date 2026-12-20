@@ -8,7 +8,8 @@ import ChartCard from '@/components/common/ChartCard.vue';
 import { barColor } from '@/components/common/barColor';
 import { useCasesPerDataSource } from '@/domain/magma/dataSources';
 import { linkedTechniqueCounts } from '@/domain/magma/techniques';
-import { average, businessRisks, cumulativeUseCases } from '@/domain/magma/summary';
+import { average } from '@/domain/magma/calculations';
+import { businessRisks, cumulativeUseCases } from '@/domain/magma/summary';
 import { magmaStore } from '@/stores/magma';
 import { tacticsStore } from '@/stores/tactics';
 

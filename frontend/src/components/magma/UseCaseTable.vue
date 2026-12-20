@@ -7,6 +7,7 @@ import { magmaStore } from '@/stores/magma';
 import { levelOf, type SheetLevel } from '@/stores/magmaTabs';
 import type { UseCase } from '@/domain/magma/useCase';
 import { tacticsStore } from '@/stores/tactics';
+import { average } from '@/domain/magma/calculations';
 import { childCounts as countChildren } from '@/domain/magma/hierarchy';
 import { vHint } from '@/components/common/hint';
 import { NOT_DETECTABLE_STYLE } from '@/components/common/notDetectableStyle';
@@ -216,14 +217,9 @@ watch(bottomLeft, async () => {
 
 // The row below the L1 sheet: the average of each calculated column, with its label in the description (the column of
 // several lines), and nothing below the other columns.
-const average = (field: CalculatedField) => {
-  const data = useCases.value;
-  return data.length === 0
-    ? ''
-    : (data.reduce((sum, useCase) => sum + (Number(useCase[field]) || 0), 0) / data.length).toFixed(2);
-};
+const sheetAverage = (field: CalculatedField) => average(useCases.value.map((row) => row[field]))?.toFixed(2) ?? '';
 const averageText = (column: UseCaseColumn) =>
-  isMultiline(column) ? 'Averages →' : column.kind === 'calculated' ? average(column.field) : null;
+  isMultiline(column) ? 'Averages →' : column.kind === 'calculated' ? sheetAverage(column.field) : null;
 
 // Adds empty use cases at the bottom of the sheet: one, or 5 or 10 at once (as one undo step).
 const addUseCases = (count: number) => {

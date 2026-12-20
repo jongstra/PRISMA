@@ -401,6 +401,28 @@ test('confirming the latest download keeps later edits unsaved, including after 
   expect(await beforeUnloadWarns(page)).toBe(false);
 });
 
+test('sorting the YAML on export preserves a parent weight at the rounding boundary', async ({ page }) => {
+  const cases = [
+    { domain, level: 2, id: 'P' },
+    ...[48, 51, 79, 50].map((visibility, i) => ({
+      domain,
+      level: 3,
+      id: 'DABC'[i],
+      parentIds: ['P'],
+      visibility,
+      implementation: 85,
+      effectiveness: 90,
+    })),
+  ];
+  await openSheet(page, stringify(cases), 'L2');
+  const weight = page.locator('td[data-cell$=":weight"]');
+  await expect(weight).toHaveText('43.61');
+  const file = await saveMagmaFile(page);
+  await openSheet(page, file, 'L2');
+  await expect(weight).toHaveText('43.61');
+  expect(await saveMagmaFile(page)).toBe(file);
+});
+
 test('Save explains an empty workspace without downloading a file or marking a deletion saved', async ({ page }) => {
   await openSheet(page, stringify([rules[0]]));
   await page.locator('.remove-button').first().click();

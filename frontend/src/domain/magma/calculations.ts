@@ -36,6 +36,16 @@ type AveragedField = 'visibility' | 'implementation' | 'effectiveness' | 'weight
  * yet (a "." while typing), count as 0. */
 const fraction = (value: unknown) => (Number(value) || 0) / 100;
 
+/**
+ * Mean percentage. Empty scores count as zero. Adding the smallest values first gives the same
+ * floating-point result before and after the YAML export sorts rows by ID, without rounding inputs.
+ */
+export function average(values: unknown[]): number | null {
+  if (!values.length) return null;
+  const scores = values.map((value) => Number(value) || 0).sort((a, b) => a - b);
+  return scores.reduce((sum, value) => sum + value, 0) / scores.length;
+}
+
 /** Recalculate the derived values (weight, potential, L1/L2 averages and L1 risk) of all use cases, in place. */
 export function recalculateUseCases(useCases: MagmaUseCase[]): void {
   const useCasesByDomain = new Map<string, MagmaUseCase[]>();
@@ -61,12 +71,11 @@ function recalculateDomain(useCases: MagmaUseCase[]): void {
           fraction(useCase.visibility) * fraction(useCase.implementation) * fraction(useCase.effectiveness) * 100;
       } else {
         const children = childrenOf(useCase);
-        const average = (field: AveragedField) =>
-          children.reduce((sum, child) => sum + (Number(child[field]) || 0), 0) / children.length || 0;
-        useCase.visibility = average('visibility');
-        useCase.implementation = average('implementation');
-        useCase.effectiveness = average('effectiveness');
-        useCase.weight = average('weight');
+        const childAverage = (field: AveragedField) => average(children.map((child) => child[field])) ?? 0;
+        useCase.visibility = childAverage('visibility');
+        useCase.implementation = childAverage('implementation');
+        useCase.effectiveness = childAverage('effectiveness');
+        useCase.weight = childAverage('weight');
       }
       useCase.potential = 100 - useCase.weight;
     }

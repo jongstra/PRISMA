@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { recalculateUseCases, type MagmaUseCase } from '../calculations';
+import { average, recalculateUseCases, type MagmaUseCase } from '../calculations';
 
 const DOMAIN = 'enterprise-attack';
 
@@ -35,6 +35,20 @@ const business = (
 
 const find = (useCases: MagmaUseCase[], id: string, domain = DOMAIN) =>
   useCases.find((u) => u.id === id && u.domain === domain)!;
+
+describe('average', () => {
+  it('averages percentages, also when they are typed in as text', () => {
+    expect(average([20, '40', 60])).toBe(40);
+  });
+
+  it('counts an empty score as 0', () => {
+    expect(average([50, '', null])).toBeCloseTo(16.667, 3);
+  });
+
+  it('is null without values, instead of NaN', () => {
+    expect(average([])).toBeNull();
+  });
+});
 
 describe('L3 detection rules', () => {
   it('counts each child once per parent when calculating both weight and risk', () => {
@@ -173,6 +187,9 @@ describe('robustness', () => {
       l3('A', ['BIZ-1'], 80, 60, 40),
       l3('B', ['IN-1'], 50, 50, 50),
       l3('C', ['THR-1', 'BIZ-1'], 90, 70, 30),
+      // A third and fourth sibling expose rounding differences when the file is sorted on export.
+      l3('D', ['BIZ-1'], 48, 85, 90),
+      l3('E', ['BIZ-1'], 51, 85, 90),
     ];
     const expected = build();
     recalculateUseCases(expected);

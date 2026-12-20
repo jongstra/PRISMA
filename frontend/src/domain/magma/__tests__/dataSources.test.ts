@@ -18,6 +18,12 @@ describe('meanPerDataSource', () => {
     ]);
   });
 
+  it('preserves the source mean when the same rules are reloaded in a different order', () => {
+    const rules = [36.72, 39.015, 60.435, 38.25].map((implementation) => ({ dataSource: 'EDR', implementation }));
+    const reordered = [...rules.slice(1), rules[0]!];
+    expect(meanPerDataSource(rules, 'implementation')).toEqual(meanPerDataSource(reordered, 'implementation'));
+  });
+
   it('counts an empty score as 0%', () => {
     expect(
       meanPerDataSource(
