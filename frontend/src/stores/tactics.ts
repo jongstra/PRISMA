@@ -109,7 +109,7 @@ export const tacticsStore = defineStore('tactics', {
     maxVisibilityRatio: 1 as number,
     minTotalOccurrencesBinned: 0 as number,
     pinnedTooltipId: '' as string,
-    loadingDettect: false,
+    loadingYaml: false, // Only one file read at a time, even across page changes.
     dettectFileNames: {} as Record<string, string>, // the name of the loaded DeTT&CT file, per domain
   }),
 
@@ -248,7 +248,7 @@ export const tacticsStore = defineStore('tactics', {
     // when it has a problem, an error explains it and nothing changes. Data sources that ATT&CK does not know are ignored
     // and returned, so they can be reported, together with the number of known data sources that were applied. The file
     // name is remembered for the domain of the file, to show on the DeTT&CT page.
-    processDettectYaml(data: unknown, fileName?: string): { unknownDataSources: string[]; dataSources: number } {
+    processDettectYaml(data: unknown, fileName?: string) {
       if (!this.enterprise?.tactics) {
         throw new Error('The ATT&CK data is not loaded (yet). Please reload the page.');
       }
@@ -256,8 +256,7 @@ export const tacticsStore = defineStore('tactics', {
         (domainOf(this, domain)?.data_components ?? []).map((component) => component.name),
       );
 
-      // Switch to the domain of the file, and start from a clean state for that domain.
-      this.domain = file.domain;
+      // Apply the file to its own domain. The page decides whether to switch to it.
       this.resetDomainVisibility(file.domain);
       if (fileName) {
         this.dettectFileNames[file.domain] = fileName;
@@ -292,7 +291,7 @@ export const tacticsStore = defineStore('tactics', {
         });
       });
 
-      return { unknownDataSources: file.unknownDataSources, dataSources: file.dataSources.size };
+      return { domain: file.domain, unknownDataSources: file.unknownDataSources, dataSources: file.dataSources.size };
     },
 
     resetDomainVisibility(domain: string) {

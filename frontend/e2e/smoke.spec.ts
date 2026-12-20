@@ -58,6 +58,13 @@ for (const { domain, name, file, tactics, undetectable } of [
   });
 }
 
+test('loading a file on the DeTT&CT page switches to its domain', async ({ page }) => {
+  await openApp(page);
+  await page.locator('#fileInput').setInputFiles(`${EXAMPLES}/dettect/mobile.yaml`);
+  await expect(message(page, 'for Mobile')).toBeVisible();
+  await expect(page.locator('.domain-switcher .selected')).toHaveText('Mobile');
+});
+
 test('the DeTT&CT controls are two rows of four equally wide boxes, with Load at the top right', async ({ page }) => {
   await openApp(page);
   const boxes = page.locator('.dettect-controls > *');
@@ -178,7 +185,7 @@ test('the groups box asks before clearing groups, and keeps its height while the
   expect(Math.max(...heights)).toBe(before);
 });
 
-test('a DeTT&CT read that finishes on the MaGMa page refreshes saved scores immediately', async ({ page }) => {
+async function startDelayedRead(page: Page, file: string) {
   await openApp(page);
   await openPage(page, 'MaGMa');
   const rule = {
@@ -198,10 +205,34 @@ test('a DeTT&CT read that finishes on the MaGMa page refreshes saved scores imme
       return read.call(this);
     };
   });
-  await page.locator('#fileInput').setInputFiles(`${EXAMPLES}/dettect/enterprise.yaml`);
+  await page.locator('#fileInput').setInputFiles(`${EXAMPLES}/dettect/${file}`);
   await expect(page.getByText('Loading file...')).toBeVisible();
   await openPage(page, 'MaGMa');
   await openTab(page, 'L3');
+}
+
+test('a delayed Mobile read keeps a pending Enterprise rename in its own undo history', async ({ page }) => {
+  await startDelayedRead(page, 'mobile.yaml');
+  const load = page.getByRole('button', { name: 'Load MaGMa YAML' });
+  await expect(load).toBeDisabled();
+  const id = page.locator('textarea[data-field="id"]');
+  const name = page.locator('textarea[data-field="name"]');
+  await name.fill('Previous edit');
+  await id.fill('PendingRename');
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-read')));
+  await expect(message(page, 'for Mobile')).toBeVisible();
+  await expect(load).toBeEnabled();
+  await expect(id).toBeFocused();
+  await id.press('Enter');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(id).toHaveValue('A');
+  await expect(name).toHaveValue('Previous edit');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(id).toHaveValue('PendingRename');
+});
+
+test('a DeTT&CT read that finishes on the MaGMa page refreshes saved scores immediately', async ({ page }) => {
+  await startDelayedRead(page, 'enterprise.yaml');
   const weight = page.locator('td[data-cell$=":weight"]');
   await expect(weight).toHaveText('0.00');
   await page.evaluate(() => window.dispatchEvent(new Event('finish-read')));

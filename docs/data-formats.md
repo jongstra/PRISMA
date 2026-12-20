@@ -24,6 +24,7 @@ data_sources:
           device_completeness: 4        # 0 to 5; empty counts as 0
 ```
 
+- Let one file finish loading before choosing another. A DeTT&CT file updates MaGMa scores as soon as it loads. If you have moved to another page or domain, PRISMA keeps you there.
 - Only the **first** entry under `data_source` counts, and only its **device completeness** (see [calculations.md](calculations.md)).
 - Data sources that ATT&CK does not know are ignored and listed in a message.
 - A file with a problem is refused as a whole, and the visibility you had stays: for example the wrong file type or domain, a data source that appears twice or has no name or data quality, or a device completeness outside 0 to 5.

@@ -54,7 +54,6 @@ function takeTechniqueVisibility(useCase: UseCase) {
 export const magmaStore = defineStore('magma', {
   state: () => ({
     useCases: [] as UseCase[],
-    loadingMagma: false,
     activeTab: 'L1' as MagmaTab,
     heatmapVisibility: true,
     heatmapImplementation: true,
