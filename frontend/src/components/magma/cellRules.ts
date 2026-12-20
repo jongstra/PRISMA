@@ -124,7 +124,7 @@ export function cellText(useCase: UseCase, column: UseCaseColumn, counts: ChildC
     case 'percentage':
       return String(useCase[column.field] ?? ''); // a number from a file is shown as text
     case 'parent':
-      return chosenId(useCase.parentIds?.[0]);
+      return (useCase.parentIds ?? []).filter(chosenId).join(', ');
     case 'technique':
       return chosenId(useCase.attackTechniqueId);
     case 'switch':

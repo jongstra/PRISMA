@@ -66,6 +66,46 @@ def test_a_populated_risk_without_an_id_reports_the_row_and_preserves_output(tmp
     assert output.read_text() == 'existing data'
 
 
+@pytest.mark.parametrize('level, cells', [
+    (2, {'B42': 'FIN', 'E43': 'A description'}),
+    (3, {'E3': 'IN-REC', 'H4': 'A description', 'N5': 0, 'O6': 0.75, 'P7': 0, 'S8': 'Firewall',
+         'O2': 0.75}),  # Real data on the template prompt row must not be discarded.
+])
+def test_any_populated_input_requires_an_id(tmp_path, level, cells):
+    book = load_workbook(TEMPLATE, data_only=True)
+    name = f'L{level} UC'
+    for address, value in cells.items():
+        book[name][address] = value
+    source, output = tmp_path / 'incomplete.xlsx', tmp_path / 'previous.yaml'
+    book.save(source)
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match=name) as error:
+        magma_excel.convert(source, output)
+    for address in cells:
+        assert f'row {address[1:]}: it has no identifier' in str(error.value)
+    assert output.read_text() == 'existing data'
+
+
+@pytest.mark.parametrize('level, cells', [
+    (1, {'N7': 75, 'O8': -0.01, 'P9': 'NaN'}),
+    (3, {'N3': 'bad', 'O3': 1.00001, 'P3': -1}),
+])
+def test_invalid_fractions_report_each_cell_and_preserve_output(tmp_path, level, cells):
+    book = load_workbook(TEMPLATE, data_only=True)
+    name = f'L{level} UC'
+    book['L3 UC']['F3'] = 'CHECK'
+    for address, value in cells.items():
+        book[name][address] = value
+    source, output = tmp_path / 'invalid.xlsx', tmp_path / 'previous.yaml'
+    book.save(source)
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match=name) as error:
+        magma_excel.convert(source, output)
+    for address in cells:
+        assert address in str(error.value)
+    assert output.read_text() == 'existing data'
+
+
 def test_native_excel_errors_stop_conversion_before_values_are_lost(tmp_path):
     book = load_workbook(TEMPLATE, data_only=True)
     sheet = book['L3 UC']

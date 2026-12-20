@@ -83,7 +83,9 @@ PRISMA replaces only domains with at least one accepted row. Before replacing ex
 - PRISMA calculates the scores of L1 and L2, the `weight` and the risk itself. **Save MaGMa YAML** also writes the scores and the `weight` (and `impact`, the same as `weight`), for information only; the risk is not saved.
 - An empty percentage counts as 0%. A `.nan` from an older version of PRISMA counts as empty.
 
-**Editing cells.** A sorted sheet keeps its row order while you edit a selection. Clicking Save commits the same ID changes as pressing Enter. Plain text pasted into a description stays in that field, including tabs and line breaks. To paste several descriptions as separate rows, copy the cells as a range from PRISMA or a spreadsheet that supplies table data.
+**Editing cells.** A sorted sheet keeps its row order while you edit a selection. Clicking Save commits the same ID changes as pressing Enter. Plain text pasted into a description stays in that field, including tabs and line breaks. To paste several descriptions as separate rows, copy the cells as a range from PRISMA or a spreadsheet that supplies table data. PRISMA ranges preserve indentation and all linked parent IDs. The parent picker still chooses one parent.
+
+Pasting a percentage replaces the whole value. Single cells and ranges accept decimals such as `.5`, `2.` and `72,5%`. A value outside 0–100 or malformed text leaves the previous value in place and shows an error.
 
 **Size:** the sheets are tested with 1,000 L3 rules: typing in them and deleting a whole sheet stay immediate (the browser smoke tests check typing).
 
@@ -91,7 +93,7 @@ PRISMA replaces only domains with at least one accepted row. Before replacing ex
 
 Both converters read the saved results of formulas. Recalculate and save the workbook in Excel or LibreOffice before converting it. The MaGMa converter warns when L2 cases have no L1 parent, which can happen when formula results are missing.
 
-Both converters check `.xlsx` input cells for Excel errors before reading values. They preserve text identifiers such as `007` and stop before writing if two rules would receive the same ID after splitting by technique. Save legacy `.xls` files as `.xlsx` first.
+Both converters check `.xlsx` input cells for Excel errors before reading values. Empty conversions and invalid fractions stop before any output is written. They preserve text identifiers such as `007` and stop before writing if two rules would receive the same ID after splitting by technique. Save legacy `.xls` files as `.xlsx` first.
 
 **The MaGMa template** ([`templates/`](../templates/)) is converted by `tools/convert_magma_excel.py`, which reads three sheets:
 
@@ -103,6 +105,6 @@ Both converters check `.xlsx` input cells for Excel errors before reading values
 
 - Fractions (0.95) become percentages (95). An L3 rule with a visibility other than 0 gets `visibilityFromAttackTechniqueOverride: true`.
 - A rule with several techniques ("T1059, T1105") becomes one use case per technique, with A, B, … added to its ID and name. Each of them counts in the average of its L2, so the rule counts once per technique, while the template counts it once ([calculations](calculations.md#2-magma-scores)).
-- Empty rows, the template's `[ADD NAME HERE]` row without an ID and the IN and THR rows of the L1 sheet are skipped. The business risk list continues across blank rows until the Overall Performance section. A populated L1 risk without an ID stops conversion and reports its row. L2 and L3 cases also require IDs. Excel errors such as `#N/A` in imported columns on any of the three sheets stop conversion and report the sheet and cell address.
+- Empty rows, the template's unused instruction row and the IN and THR rows of the L1 sheet are skipped. The business risk list continues across blank rows until the Overall Performance section. A populated L1 risk without an ID stops conversion and reports its row. Even a single parent, note, log source or score (including zero) requires an ID on L2 and L3. Excel errors such as `#N/A` in imported columns on any of the three sheets stop conversion and report the sheet and cell address.
 
 **A list of detection rules** is converted by `tools/convert_manual_excel.py`: a CSV file (separated by `;`) or an Excel file with the columns `displayName`, `Implementation` (a fraction) and `techniques` (a list, such as `['T1059', 'T1105']`). Each rule becomes an L3 use case without a parent, with the IDs UC1, UC2, …, split per technique as above. An empty `Implementation` stays empty (0%). A row without a name, with an `Implementation` that is not a fraction from 0 to 1, or with techniques that are not such a list stops the conversion, with a list of those rows.

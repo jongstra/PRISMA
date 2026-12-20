@@ -53,7 +53,7 @@ export function useSheetClipboard(
    */
   const onCopyOrCut = (event: ClipboardEvent) => {
     const at = cellAt(event);
-    if (!at) {
+    if (!at || !event.clipboardData) {
       return;
     }
     const field = at.target as HTMLInputElement | HTMLTextAreaElement;
@@ -79,8 +79,8 @@ export function useSheetClipboard(
       copiedColumns.map((column) => cellText(useCase, column, grid.childCounts.value)),
     );
     const textBlock = formatCopiedCells(cells);
-    event.clipboardData?.setData(CELLS, textBlock);
-    event.clipboardData?.setData('text/plain', textBlock);
+    event.clipboardData.setData(CELLS, textBlock);
+    event.clipboardData.setData('text/plain', textBlock);
     const cut = event.type === 'cut';
     if (cut) {
       magma.batchEdit(() => emptyCells(useCases, copiedColumns));
@@ -91,7 +91,7 @@ export function useSheetClipboard(
     }
   };
 
-  // One pasted value in a search field or switch is chosen, also for the selected cells of its column.
+  // A percentage, search field or switch replaces a whole value, including in the selected cells.
   const pasteOne = (useCase: UseCase, column: UseCaseColumn, text: string) => {
     const read = readPastedValue(column, text, techniqueIds.value);
     if ('problem' in read) {
@@ -140,7 +140,7 @@ export function useSheetClipboard(
             renames.push({ uid: useCase.uid, id: text.trim(), was: useCase.id });
           }
         } else {
-          const read = readPastedValue(column, text, techniqueIds.value);
+          const read = readPastedValue(column, text, techniqueIds.value, internal);
           if ('problem' in read) {
             problems.push(`${read.problem} (${useCase.id}, ${column.title})`);
           } else {
@@ -197,10 +197,7 @@ export function useSheetClipboard(
     const cells = parseCopiedCells(text);
     if (!cells.length) return;
     const oneValue = cells.length === 1 && cells[0]!.length === 1;
-    if (
-      oneValue &&
-      (field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && field.type === 'text'))
-    ) {
+    if (oneValue && field instanceof HTMLTextAreaElement) {
       // Preserve the caret and selected text. Only decode spreadsheet quoting and row separators here.
       const value = cells[0]![0]!;
       if (value === text || (!table && !/[\r\n\t]/.test(text))) return;

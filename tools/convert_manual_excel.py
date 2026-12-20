@@ -12,7 +12,7 @@ import sys
 
 import pandas as pd
 
-from common import read_excel_sheets, save_to_yaml, split_rule
+from common import fraction_to_percentage, read_excel_sheets, save_to_yaml, split_rule
 
 
 COLUMNS = ['displayName', 'Implementation', 'techniques']
@@ -22,22 +22,6 @@ def load_data(file_path):
     if str(file_path).lower().endswith('.csv'):
         return pd.read_csv(file_path, sep=';', dtype=object, keep_default_na=False, na_values=[''])
     return read_excel_sheets(file_path, {0: COLUMNS})[0]
-
-
-def read_implementation(value):
-    """
-    Read the Implementation of a rule: a fraction from 0 to 1, as a percentage (0.95 gives 95), or None when it is empty
-    (PRISMA counts it as 0%). Returns the percentage and why it cannot be read, or None when it can.
-    """
-    if pd.isnull(value):
-        return None, None
-    try:
-        fraction = float(value)
-    except (TypeError, ValueError):  # text, or a date
-        fraction = None
-    if fraction is None or not 0 <= fraction <= 1:
-        return None, f'its Implementation "{value}" is not a fraction from 0 to 1'
-    return round(fraction * 100, 2), None
 
 
 def read_techniques(value):
@@ -80,7 +64,11 @@ def process_data(df, domain):
     for index, row in df.iterrows():
         name_base = '' if pd.isnull(row.displayName) else str(row.displayName).strip()
         id_base = f"UC{index + 1}"
-        implementation, implementation_problem = read_implementation(row.Implementation)
+        implementation_problem = None
+        try:
+            implementation = fraction_to_percentage(row.Implementation)
+        except ValueError as error:
+            implementation_problem = f'its Implementation {error}'
         techniques, techniques_problem = read_techniques(row.techniques)
         too_many = len(techniques) > 26  # the use cases of a rule get the letters A to Z
         problem = ('it has no name' if name_base == '' else implementation_problem or techniques_problem

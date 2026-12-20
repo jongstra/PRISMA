@@ -46,6 +46,15 @@ def test_rows_that_cannot_be_converted_are_listed_and_nothing_is_converted():
     ])
 
 
+def test_header_only_list_preserves_the_previous_output(tmp_path):
+    source, output = tmp_path / 'rules.csv', tmp_path / 'previous.yaml'
+    source.write_text('displayName;Implementation;techniques\n')
+    output.write_text('existing data')
+    with pytest.raises(ValueError, match='no use cases'):
+        manual_excel.convert(source, output)
+    assert output.read_text() == 'existing data'
+
+
 def test_native_excel_errors_in_a_rule_list_preserve_the_previous_output(tmp_path):
     book = Workbook()
     sheet = book.active

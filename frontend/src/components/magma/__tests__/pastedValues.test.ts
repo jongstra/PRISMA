@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import { cellText } from '../cellRules';
+import { formatCopiedCells, parseCopiedCells } from '../copiedCells';
+import { type UseCase } from '@/domain/magma/useCase';
 import { readPastedValue } from '../pastedValues';
-import { USE_CASE_COLUMNS } from '../useCaseColumns';
+import { isEditable, USE_CASE_COLUMNS } from '../useCaseColumns';
 
 const techniques = new Set(['T1071', 'T1566', 'T1566.001']);
 // The column of a field on L3, or else on L1 (the impacts).
@@ -46,4 +49,32 @@ describe('readPastedValue', () => {
     expect(read('dataSource', 'Proxy\r\nlogs')).toEqual({ value: 'Proxy logs' });
     expect(read('description', 'Two\nlines ')).toEqual({ value: 'Two\nlines' });
   });
+});
+
+describe('copying editable fields between cells of the same kind', () => {
+  const values = {
+    id: 'T-01',
+    name: ' name ',
+    description: '\tfirst\n  "quoted"\n',
+    dataSource: ' Firewall ',
+    parentIds: ['P', 'Q'],
+    attackTechniqueId: 'T1566.001',
+    visibilityFromAttackTechniqueOverride: true,
+    visibility: '.5',
+    implementation: '2.',
+    effectiveness: '75',
+    inImpact: '0',
+    thrImpact: '0.25',
+    outImpact: '99.75',
+  };
+  for (const [sheet, columns] of Object.entries(USE_CASE_COLUMNS)) {
+    it(`round-trips every editable ${sheet} column in a range`, () => {
+      const editable = columns.filter(isEditable);
+      const input: UseCase = { ...values, domain: 'enterprise-attack', uid: 'test', level: Number(sheet[1]) };
+      const encoded = editable.map((column) => cellText(input, column, new Map()));
+      const [copy] = parseCopiedCells(formatCopiedCells([encoded]));
+      const actual = editable.map((column, i) => readPastedValue(column, copy![i]!, techniques, true));
+      expect(actual).toEqual(editable.map((column) => ({ value: values[column.field as keyof typeof values] })));
+    });
+  }
 });

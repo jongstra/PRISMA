@@ -268,3 +268,77 @@ test('Save explains an empty workspace without downloading a file or marking a d
   expect(downloads).toEqual([]);
   expect(await beforeUnloadWarns(page)).toBe(true);
 });
+
+test('single percentage pastes validate before any change, including selected rows', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page);
+  const fields = column(page, 'implementation');
+  for (const value of ['-5%', '125%\r\n', '1e2', 'N/A']) {
+    await fields.first().click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.evaluate((text) => navigator.clipboard.writeText(text), value);
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(page.getByRole('dialog')).toContainText('Nothing pasted');
+    await button(page, 'OK').click();
+    await expect(fields.first()).toHaveValue('1');
+    await expect(button(page, 'Undo')).toBeDisabled();
+  }
+  await selectTwo(page, 'implementation');
+  await page.evaluate(() => navigator.clipboard.writeText('72,5%\r\n'));
+  await page.keyboard.press('ControlOrMeta+v');
+  expect(
+    (parse(await saveMagmaFile(page)) as typeof rules)
+      .filter((row) => row.level === 3)
+      .map((row) => row.implementation),
+  ).toEqual([72.5, 72.5, 3, 4, 5]);
+});
+
+test('moving percentages and indented notes preserves their contents through undo, redo and reload', async ({
+  page,
+}) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSheet(page);
+  const note = '\tline one\nline two\n';
+  await column(page, 'description').first().fill(note);
+  await column(page, 'implementation').first().fill('.5');
+  await column(page, 'implementation').nth(1).fill('2.');
+  for (const field of ['description', 'implementation'] as const) {
+    await selectTwo(page, field);
+    await page.keyboard.press('ControlOrMeta+x');
+    await column(page, field).nth(2).click();
+    await page.keyboard.press('ControlOrMeta+v');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(column(page, field).nth(2)).toHaveValue(String(rules[2]![field]));
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+  }
+  await openSheet(page, await saveMagmaFile(page));
+  await expect(column(page, 'description').nth(2)).toHaveValue(note);
+  await expect(column(page, 'description').nth(3)).toHaveValue('Keep B');
+  await expect(column(page, 'implementation').nth(2)).toHaveValue('0.5');
+  await expect(column(page, 'implementation').nth(3)).toHaveValue('2');
+});
+
+test('cutting and restoring an imported parent cell preserves every link and score', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const data = parse(linkedRules);
+  data[2].parentIds = ['P', 'Q'];
+  const load = async (text: string) => {
+    await page.goto('/magma');
+    await expect(button(page, 'Load MaGMa YAML')).toBeEnabled();
+    await page
+      .locator('#importYamlFile')
+      .setInputFiles({ name: 'parents.yaml', mimeType: 'text/yaml', buffer: Buffer.from(text) });
+    await expect(page.getByRole('dialog')).toContainText('2 parents');
+    await button(page, 'OK').click();
+    await button(page, 'L3').click();
+  };
+  await load(stringify(data));
+  const before = await saveMagmaFile(page);
+  await page.locator('td[data-cell$=":parentIds"] .current').first().focus();
+  await page.keyboard.press('ControlOrMeta+x');
+  await page.keyboard.press('ControlOrMeta+v');
+  const after = await saveMagmaFile(page);
+  expect(parse(after)).toEqual(parse(before));
+  await load(after);
+  expect(parse(await saveMagmaFile(page))).toEqual(parse(before));
+});

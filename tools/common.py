@@ -37,6 +37,19 @@ def read_excel_sheets(file_path, columns_by_sheet):
                              keep_default_na=False, na_values=[''])
 
 
+def fraction_to_percentage(value):
+    """Convert a spreadsheet fraction to a percentage, validating before rounding."""
+    if pd.isnull(value):
+        return None
+    try:
+        fraction = float(value)
+    except (ValueError, TypeError):
+        fraction = None
+    if isinstance(value, bool) or fraction is None or not 0 <= fraction <= 1:
+        raise ValueError(f'"{value}" is not a fraction from 0 to 1')
+    return round(fraction * 100, 2)
+
+
 def split_rule(identifier, name, techniques):
     """Give each technique a rule. Append the same letter to its ID and name when splitting."""
     if len(techniques) > len(ascii_uppercase):
@@ -59,6 +72,8 @@ MagmaDumper.add_implicit_resolver(
 
 def save_to_yaml(yaml_entries, output_file):
     """Check final IDs after splitting by technique, before touching any existing output."""
+    if not yaml_entries:
+        raise ValueError('Nothing was converted: no use cases to save.')
     seen = set()
     for entry in yaml_entries:
         domain, identifier = entry['domain'], entry['id']

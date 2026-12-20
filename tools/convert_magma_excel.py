@@ -9,8 +9,9 @@ import argparse
 import sys
 
 import pandas as pd
+from openpyxl.utils import get_column_letter
 
-from common import EXCEL_ERRORS, read_excel_sheets, save_to_yaml, split_rule
+from common import EXCEL_ERRORS, fraction_to_percentage, read_excel_sheets, save_to_yaml, split_rule
 
 
 # Ignore calculated columns that PRISMA does not import, such as the Excel risk score.
@@ -38,9 +39,34 @@ def clean_text(value):
 def split_ids(value):
     return [id.strip() for id in clean_text(value).split(',') if id.strip()]
 
-# Helper function to turn a fraction from Excel (0.95) into a percentage (95), or None for an empty cell.
-def fraction_to_percentage(value):
-    return None if pd.isnull(value) else round(float(value) * 100, 2)
+def percentage(row, column, problems):
+    """Collect all bad fractions on this sheet, even when columns have been reordered."""
+    try:
+        return fraction_to_percentage(row[column])
+    except ValueError as error:
+        address = f'{get_column_letter(row.index.get_loc(column) + 1)}{row.name + 2}'
+        problems.append(f'{address} ({column}): {error}')
+        return None
+
+
+def empty_row(row, sheet):
+    """A zero, a parent or a note alone still makes a row nonempty."""
+    return not any(clean_text(row.get(column)) for column in INPUT_COLUMNS[sheet])
+
+
+def unused_prompt(row):
+    """Skip the template instructions only when nobody has entered any data alongside them."""
+    prompts = {
+        'Technical Use Case Name': {'[ADD NAME HERE]'},
+        'Use Case Description': {'[ADD DESCRIPTION HERE]'},
+        'ATT&CK techniques': {'[ADD TECHNIQUE HERE]',
+                              '[ADD TECHNIQUE HERE (e.g. T1059) TO AUTO-FILL L2 AND L1 SUGGESTIONS]'},
+    }
+    return clean_text(row['Technical Use Case Name']) == '[ADD NAME HERE]' and all(
+        not (text := clean_text(row.get(column))) or text in prompts.get(column, ())
+        for column in INPUT_COLUMNS['L3 UC']
+    )
+
 
 # Helper function that describes why a row cannot be converted, or returns None when it can.
 def row_problem(id, other_ids):
@@ -72,7 +98,7 @@ def process_data_L1(df, domain):
             continue
         if not id:
             # Empty rows and section headings have no values in the imported columns.
-            if any(clean_text(row[column]) for column in INPUT_COLUMNS['L1 UC']):
+            if not empty_row(row, 'L1 UC'):
                 problems.append(f'row {index + 2}: it has no identifier')
             continue
 
@@ -86,7 +112,7 @@ def process_data_L1(df, domain):
 
         # Add the IN/THROUGH/OUT weights as impacts (in %). Empty weights stay empty: not every organisation uses every business risk.
         for key, column in [('inImpact', 'Cumulative IN weight'), ('thrImpact', 'Cumulative THROUGH weight'), ('outImpact', 'OUT weight')]:
-            impact = fraction_to_percentage(row[column])
+            impact = percentage(row, column, problems)
             if impact is not None:
                 usecase[key] = impact
 
@@ -107,7 +133,7 @@ def process_data_L2(df, domain):
         parents = split_ids(row['L1 Use Case Identifier'])
 
         # Skip empty rows, and collect the rows that cannot be converted (index + 2 is the row number in Excel).
-        if id == '' and name == '':
+        if not id and empty_row(row, 'L2 UC'):
             continue
         problem = row_problem(id, parents)
         if problem:
@@ -137,24 +163,20 @@ def process_data_L3(df, domain):
         name_base = clean_text(row['Technical Use Case Name'])
         id_base = clean_text(row['Rule Identifier'])
         description = text_cell(row['Use Case Description'])
-        implementation = fraction_to_percentage(row['Implementation %']) or 0
-        effectiveness = fraction_to_percentage(row['Effectiveness %']) or 0
-        visibility = fraction_to_percentage(row['Visibility %']) or 0
-        override = visibility != 0  # Set override to True when visibility is not 0 (otherwise set to False).
         parents = split_ids(row['L2 Use Case Identifier'])
         techniques = split_ids(row['ATT&CK techniques'])
         data_source = clean_text(row.get('Log source type'))
 
-        # Brackets are valid in real rule names. Only the unused template prompt is a placeholder.
-        if id_base == '' and name_base == '' and not techniques:
-            continue
-        if not id_base and name_base == '[ADD NAME HERE]':
+        if not id_base and (empty_row(row, 'L3 UC') or unused_prompt(row)):
             continue
         problem = row_problem(id_base, parents + techniques)
         if problem:
             problems.append(f'row {index + 2}: {problem}')
             continue
 
+        implementation = percentage(row, 'Implementation %', problems) or 0
+        effectiveness = percentage(row, 'Effectiveness %', problems) or 0
+        visibility = percentage(row, 'Visibility %', problems) or 0
         for id, name, technique in split_rule(id_base, name_base, techniques or ['none']):
             usecase = {
                 'domain': domain,
@@ -169,7 +191,7 @@ def process_data_L3(df, domain):
                 'weight': 0,
                 'impact': 0,
                 'attackTechniqueId': technique,
-                'visibilityFromAttackTechniqueOverride': override
+                'visibilityFromAttackTechniqueOverride': visibility != 0
             }
 
             # Add the log source type as the data source of the use case.
