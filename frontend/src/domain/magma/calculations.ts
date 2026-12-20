@@ -55,7 +55,7 @@ function recalculateDomain(useCases: MagmaUseCase[]): void {
     if (!Array.isArray(useCase.parentIds)) {
       continue;
     }
-    for (const parentId of useCase.parentIds) {
+    for (const parentId of new Set(useCase.parentIds)) {
       if (!childrenByParentId.has(parentId)) {
         childrenByParentId.set(parentId, []);
       }

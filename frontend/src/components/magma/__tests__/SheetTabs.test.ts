@@ -24,7 +24,8 @@ const domain = 'enterprise-attack';
 function showTabs() {
   const pinia = createPinia();
   setActivePinia(pinia);
-  tacticsStore().enterprise = structuredClone(catalog.enterprise);
+  const { enterprise, mobile, ics } = structuredClone(catalog);
+  tacticsStore().$patch({ enterprise, mobile, ics });
   const magma = magmaStore();
   magma.initializeDefaultUseCases();
   magma.addNewUseCase(2, domain);
@@ -107,10 +108,31 @@ describe('SheetTabs: loading a MaGMa file', () => {
     await new Promise((resolve) => setTimeout(resolve));
   }
 
+  it('previews partial replacements and preserves the current work on cancel', async () => {
+    const { magma, tabs, change } = showTabs();
+    change();
+    const before = JSON.stringify(magma.$state);
+    await chooseFile(
+      tabs,
+      [
+        `- {domain: ${domain}, level: 2, id: Valid}`,
+        `- {domain: ${domain}, level: 3, id: Bad, visibility: 153}`,
+        '- {domain: mobile-attack, level: 3, id: Error, implementation: -1}',
+      ].join('\n'),
+    );
+    expect(Swal.fire).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        titleText: 'Replace the current use cases?',
+        text: expect.stringMatching(/Accepted: 1. Rejected: 2.*Enterprise.*Mobile and ICS will stay/),
+      }),
+    );
+    expect(JSON.stringify(magma.$state)).toBe(before);
+  });
+
   it('shows a dialog, and changes nothing, when loading fails unexpectedly', async () => {
     const { magma, tabs } = showTabs();
     const before = JSON.stringify(magma.useCases);
-    vi.spyOn(magma, 'loadUseCases').mockImplementation(() => {
+    vi.spyOn(magma, 'prepareLoad').mockImplementation(() => {
       throw new Error('Something unexpected.');
     });
     vi.mocked(Swal.fire).mockClear();

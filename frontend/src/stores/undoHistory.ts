@@ -38,7 +38,11 @@ export function recordStep<S>(history: History<S>, step: Step<S>, group: string 
   if (inOpenGroup(history, group)) {
     return history;
   }
-  const undo = history.undo.at(-1)?.state === step.state ? history.undo.slice(0, -1) : history.undo;
+  const last = history.undo.at(-1);
+  const undo =
+    last && last.place.domain === step.place.domain && last.state === step.state
+      ? history.undo.slice(0, -1)
+      : history.undo;
   return { undo: [...undo, step].slice(-LIMIT), redo: [], group };
 }
 
@@ -46,29 +50,37 @@ export function recordStep<S>(history: History<S>, step: Step<S>, group: string 
 export const endGroup = <S>(history: History<S>): History<S> => ({ ...history, group: null });
 
 /** The last step to undo (its state is the one to go back to), and the history with the current state to redo it. */
-export function undoStep<S>(history: History<S>, current: S): { step: Step<S>; history: History<S> } | null {
-  let undo = history.undo;
-  while (undo.at(-1)?.state === current) {
-    undo = undo.slice(0, -1);
+export function undoStep<S>(
+  history: History<S>,
+  snapshot: (domain: string) => S,
+): { step: Step<S>; history: History<S> } | null {
+  for (let i = history.undo.length - 1; i >= 0; i--) {
+    const step = history.undo[i]!;
+    const current = snapshot(step.place.domain);
+    if (step.state === current) continue;
+    return {
+      step,
+      history: { undo: history.undo.slice(0, i), redo: [...history.redo, { ...step, state: current }], group: null },
+    };
   }
-  const step = undo.at(-1);
-  if (!step) {
-    return null;
-  }
-  return {
-    step,
-    history: { undo: undo.slice(0, -1), redo: [...history.redo, { ...step, state: current }], group: null },
-  };
+  return null;
 }
 
 /** The last undone step to redo (its state is the one after the change), and the history to undo it again. */
-export function redoStep<S>(history: History<S>, current: S): { step: Step<S>; history: History<S> } | null {
+export function redoStep<S>(
+  history: History<S>,
+  snapshot: (domain: string) => S,
+): { step: Step<S>; history: History<S> } | null {
   const step = history.redo.at(-1);
   if (!step) {
     return null;
   }
   return {
     step,
-    history: { undo: [...history.undo, { ...step, state: current }], redo: history.redo.slice(0, -1), group: null },
+    history: {
+      undo: [...history.undo, { ...step, state: snapshot(step.place.domain) }],
+      redo: history.redo.slice(0, -1),
+      group: null,
+    },
   };
 }

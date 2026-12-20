@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { parse } from 'yaml';
+import { readYamlFile } from '../readYamlFile';
 import { importSummary, magmaFileDomains, readMagmaFile, writeMagmaFile } from '../magmaFile';
 
 describe('magmaFile', () => {
@@ -22,6 +23,22 @@ describe('magmaFile', () => {
       { domain: 'mobile-attack', permanent: true },
     ];
     expect(magmaFileDomains(useCases)).toEqual(['enterprise-attack', 'ics-attack']);
+  });
+
+  it.each([100, 101, 1000])('reopens %i rules assigned the same parent in one edit', async (count) => {
+    const parentIds = ['P'];
+    const rows = Array.from({ length: count }, (_, i) => ({
+      domain: 'enterprise-attack',
+      level: 3,
+      id: `R-${i}`,
+      uid: String(i),
+      name: '',
+      description: '',
+      parentIds,
+    }));
+    const file = new File([writeMagmaFile(rows)], 'rules.yaml');
+    const reloaded = readMagmaFile(await readYamlFile(file));
+    expect(reloaded.map((row) => [row.id, row.parentIds])).toEqual(rows.map((row) => [row.id, parentIds]));
   });
 
   it('writes use cases as YAML, leaving out values that are not a number', () => {

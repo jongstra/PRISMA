@@ -55,6 +55,10 @@ describe('useCaseProblem', () => {
       [{ parentIds: [{}] }, 'The parent {} of use case "R-1" is not valid'],
       [{ id: 'DOS-1' }, 'Use case with id "DOS-1" in domain "enterprise-attack" already exists.'],
       [{ level: undefined }, 'No use case level found.'],
+      [{ name: 7 }, 'requires text for name'],
+      [{ description: {} }, 'requires text for description'],
+      [{ dataSource: true }, 'requires text for dataSource'],
+      [{ attackTechniqueId: ['T1059'] }, 'requires text for attackTechniqueId'],
       [{ level: 4 }, 'Use case level is incorrect.'],
       [{ visibility: 150 }, 'Use case "R-1" in domain "enterprise-attack": visibility "150" is not valid;'],
       [{ visibilityFromAttackTechniqueOverride: 'yes' }, 'Use case has an invalid (non-boolean) value'],
@@ -79,6 +83,8 @@ describe('fillInDefaults', () => {
       domain: DOMAIN,
       id: 'R-1',
       level: 1,
+      name: '',
+      description: '',
       thrImpact: 50,
       visibilityFromAttackTechniqueOverride: false,
       attackTechniqueId: 'none',
@@ -86,7 +92,13 @@ describe('fillInDefaults', () => {
   });
 
   it('keeps what is filled in', () => {
-    const fields = { visibilityFromAttackTechniqueOverride: true, attackTechniqueId: 'T1566', visibility: '45' };
+    const fields = {
+      name: 'Rule',
+      description: 'Details',
+      visibilityFromAttackTechniqueOverride: true,
+      attackTechniqueId: 'T1566',
+      visibility: '45',
+    };
     const useCase = { domain: DOMAIN, id: 'R-1', level: 3, ...fields } as UseCase;
     fillInDefaults(useCase);
     expect(useCase).toEqual({ domain: DOMAIN, id: 'R-1', level: 3, ...fields });

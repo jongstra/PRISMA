@@ -100,7 +100,6 @@ function techniquesOfMarked(
 export const tacticsStore = defineStore('tactics', {
   state: () => ({
     domain: 'enterprise-attack', // Alternative initial value: 'none'.
-    dataLoaded: false,
     attackVersion: '' as string, // the ATT&CK version of the catalog (from its meta block), shown in the legend of the DeTT&CT page
     enterprise: undefined as Domain | undefined, // the catalog data per domain, once it is loaded
     ics: undefined as Domain | undefined,
@@ -114,6 +113,8 @@ export const tacticsStore = defineStore('tactics', {
   }),
 
   getters: {
+    dataLoaded: (state) => Boolean(state.enterprise && state.mobile && state.ics),
+
     /** The catalog data of the selected domain. */
     currentDomain: (state) => domainOf(state, state.domain),
 
@@ -132,30 +133,25 @@ export const tacticsStore = defineStore('tactics', {
       return [...options.values()].sort((a, b) => a.id.localeCompare(b.id));
     },
 
-    domainTechniqueByIdMap: (state) => (domain: string) => {
-      const tactics = domainOf(state, domain)?.tactics;
-
-      const domainTechniqueByIdMap: Record<string, Technique | SubTechnique> = {};
-
-      if (tactics) {
-        tactics.forEach((tactic) => {
-          tactic.techniques.forEach((technique) => {
-            domainTechniqueByIdMap[technique.external_id] = technique;
-            if (technique.sub_techniques) {
-              technique.sub_techniques.forEach((subTechnique) => {
-                domainTechniqueByIdMap[subTechnique.external_id] = subTechnique;
-              });
-            }
-          });
-        });
+    // Index the catalog once. The entries still refer to the current DeTT&CT visibility values.
+    techniquesByDomain(state) {
+      const byDomain = new Map<string, Map<string, SubTechnique>>();
+      for (const domain of Object.keys(DOMAIN_KEYS)) {
+        const byId = new Map<string, SubTechnique>();
+        for (const tactic of domainOf(state, domain)?.tactics ?? []) {
+          for (const technique of tactic.techniques) {
+            byId.set(technique.external_id, technique);
+            for (const sub of technique.sub_techniques ?? []) byId.set(sub.external_id, sub);
+          }
+        }
+        byDomain.set(domain, byId);
       }
-
-      return domainTechniqueByIdMap;
+      return byDomain;
     },
 
     getDomainTechniqueVisibilityPercentageById(): (id: string, domain: string) => number | null {
       return (id: string, domain: string) => {
-        const technique = this.domainTechniqueByIdMap(domain)[id];
+        const technique = this.techniquesByDomain.get(domain)?.get(id);
         return technique ? technique.visibility_ratio * 100 : null;
       };
     },
@@ -222,16 +218,21 @@ export const tacticsStore = defineStore('tactics', {
   actions: {
     // Load the ATT&CK catalog. When that fails, the error is passed on to the caller, which shows the message (App.vue).
     async fetchTactics() {
-      try {
-        this.dataLoaded = false;
-        const data = await loadCatalog();
-        this.enterprise = data.enterprise;
-        this.mobile = data.mobile;
-        this.ics = data.ics;
-        this.attackVersion = data.meta?.attack_version ?? '';
-      } finally {
-        this.dataLoaded = true;
+      const data = await loadCatalog();
+      for (const key of Object.values(DOMAIN_KEYS)) {
+        const tactics = data?.[key]?.tactics;
+        if (
+          !Array.isArray(tactics) ||
+          !tactics.length ||
+          tactics.some((t) => !Array.isArray(t?.techniques) || !t.techniques.length)
+        ) {
+          throw new Error(`The ${key} catalog is incomplete.`);
+        }
       }
+      this.enterprise = data.enterprise;
+      this.mobile = data.mobile;
+      this.ics = data.ics;
+      this.attackVersion = data.meta?.attack_version ?? '';
     },
 
     setDomain(newDomain: string) {

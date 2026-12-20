@@ -58,7 +58,7 @@ Three agreements keep it this way:
 - Reading and writing files goes in `io/`. Stores never show messages; components do.
 - Every folder has a README with a table of its files. Update it when you add, remove or rename a file.
 
-**Example: loading a MaGMa file.** The **Load MaGMa YAML** button (`SheetTabs.vue`) reads and checks the file with `io/`, asks before replacing use cases, and hands them to the store (`stores/magma.ts`). The store recalculates everything with `domain/magma/calculations.ts`, and the sheets, heatmap and charts update by themselves.
+**Loading a MaGMa file.** `SheetTabs.vue` reads the file with `io/`. The store prepares a copy of the accepted rows with `domain/magma/import.ts` and calculates their scores. After confirmation, it replaces only domains with accepted rows. Saved values and undo snapshots are kept per domain, so loading Mobile leaves Enterprise edits and history intact.
 
 ### Code conventions
 

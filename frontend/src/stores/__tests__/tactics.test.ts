@@ -114,6 +114,7 @@ describe('tactics store: loading a DeTT&CT file safely', () => {
     await store.fetchTactics();
     vi.unstubAllGlobals();
     expect(store.attackVersion).toBe('17.1');
+    expect(store.dataLoaded).toBe(true);
   });
 
   it('passes the error on when the ATT&CK data cannot be loaded (App.vue shows the message)', async () => {
@@ -121,9 +122,10 @@ describe('tactics store: loading a DeTT&CT file safely', () => {
       'fetch',
       vi.fn(() => Promise.resolve({ ok: false, status: 404, statusText: 'Not Found' })),
     );
+    store.$reset();
     await expect(store.fetchTactics()).rejects.toThrow('HTTP 404 Not Found');
     vi.unstubAllGlobals();
-    expect(store.dataLoaded).toBe(true);
+    expect(store.dataLoaded).toBe(false);
   });
 });
 

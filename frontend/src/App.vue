@@ -1,22 +1,21 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount } from 'vue';
-import Swal from 'sweetalert2';
+import { onMounted, onBeforeUnmount, ref } from 'vue';
 import { tacticsStore } from '@/stores/tactics';
 import { magmaStore } from '@/stores/magma';
 import PageScrollbar from '@/components/common/PageScrollbar.vue';
 const tactics = tacticsStore();
 const magma = magmaStore();
-// Load the ATT&CK catalog (public/tactics_and_techniques_by_domain.json) into the Pinia store.
-onMounted(() => {
-  tactics.fetchTactics().catch((error) => {
-    console.error('Failed to fetch tactics:', error);
-    Swal.fire({
-      icon: 'error',
-      titleText: 'The ATT&CK data was not loaded',
-      text: `Could not load the ATT&CK data (tactics_and_techniques_by_domain.json): ${(error as Error).message}. Please reload the page.`,
-    });
-  });
-});
+// A retry must leave any edits made while waiting for the catalog intact.
+const catalogError = ref('');
+async function loadCatalog() {
+  catalogError.value = '';
+  try {
+    await tactics.fetchTactics();
+  } catch (error) {
+    catalogError.value = (error as Error).message;
+  }
+}
+onMounted(loadCatalog);
 
 // Ask for confirmation when leaving or refreshing the page would lose MaGMa work: changes since the last load or save.
 const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -66,6 +65,11 @@ onBeforeUnmount(() => {
 
     <main>
       <div class="content">
+        <p v-if="catalogError" role="alert">
+          Could not load the ATT&amp;CK catalog. {{ catalogError }}
+          <button type="button" @click="loadCatalog">Retry</button>
+        </p>
+        <p v-else-if="!tactics.dataLoaded" role="status">Loading the ATT&amp;CK catalog…</p>
         <RouterView />
       </div>
     </main>

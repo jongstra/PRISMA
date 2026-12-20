@@ -45,7 +45,8 @@ export function writeMagmaFile(useCases: UseCase[]): string {
       id: useCase.id,
       name: useCase.name,
       description: useCase.description,
-      parentIds: useCase.parentIds,
+      // A bulk edit can share an array across hundreds of rows. Avoid YAML aliases that exceed the reader's limit.
+      parentIds: useCase.parentIds?.slice(),
       permanent: useCase.permanent,
       visibility: exportNumber(useCase.visibility),
       implementation: exportNumber(useCase.implementation),
@@ -85,7 +86,7 @@ export function writeMagmaFile(useCases: UseCase[]): string {
 export function importSummary(result: ImportResult) {
   return {
     ...result,
-    text: `Successful imports: ${result.imported}. Failed imports: ${result.failed.length}.`,
+    text: `Successful imports: ${result.imported}. Failed imports: ${result.failed.length}.${result.imported === 0 ? ' Nothing was changed.' : ''}`,
     problems: result.failed.length > 0 || result.warnings.length > 0,
   };
 }

@@ -36,8 +36,9 @@ export function useIdEditing(grid: SheetGrid, selection: SheetSelection, renamab
     if (renamed.length < 2) {
       return new Map<string, string>();
     }
-    const otherIds = magma.getAllIds(tactics.domain).filter((id) => !renamed.some((useCase) => useCase.id === id));
-    const ids = letteredIds(base, renamed.length, otherIds);
+    const reserved = magma.reservedIds(tactics.domain);
+    for (const row of renamed) reserved.delete(row.id);
+    const ids = letteredIds(base, renamed.length, [...reserved]);
     return new Map(renamed.map((useCase, index) => [useCase.uid, ids[index]!]));
   });
 

@@ -37,6 +37,13 @@ const find = (useCases: MagmaUseCase[], id: string, domain = DOMAIN) =>
   useCases.find((u) => u.id === id && u.domain === domain)!;
 
 describe('L3 detection rules', () => {
+  it('counts each child once per parent when calculating both weight and risk', () => {
+    const risk = business('B', 0, 0, 100);
+    const parent = l2('P', ['B']);
+    recalculateUseCases([risk, parent, l3('A', ['P', 'P'], 100, 100, 100), l3('Z', ['P'], 0, 100, 100)]);
+    expect([parent.weight, risk.risk]).toEqual([50, 50]);
+  });
+
   it('counts a percentage that is not a number yet (a "." while typing) as 0, not NaN', () => {
     const rule = l3('R', ['A-1'], '.', 50, 50);
     const useCases = [...cumulative(), l2('A-1', []), rule];

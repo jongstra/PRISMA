@@ -5,17 +5,18 @@ import Swal from 'sweetalert2';
 import { onMounted, onUnmounted, ref } from 'vue';
 import { magmaStore } from '@/stores/magma';
 import type { MagmaTab } from '@/stores/magmaTabs';
-import type { ImportResult, UseCaseFromFile } from '@/domain/magma/useCase';
+import { tacticsStore } from '@/stores/tactics';
 import { vHint } from '@/components/common/hint';
 import { fieldHasOwnUndo, isMac, shortcuts, undoKey } from './undoKeys';
 import { isYamlFile, readYamlFile } from '@/io/readYamlFile';
-import { importSummary, magmaFileDomains, readMagmaFile, writeMagmaFile } from '@/io/magmaFile';
+import { importSummary, readMagmaFile, writeMagmaFile } from '@/io/magmaFile';
 import { downloadFile } from '@/io/downloadFile';
 import { DOMAIN_NAMES, domainNames } from '@/domain/domains';
 import { closeUndoableNotice, notifySuccess } from '@/components/common/notify';
 import { importSummaryContent } from './importSummaryContent';
 
 const magma = magmaStore();
+const tactics = tacticsStore();
 const fileInput = ref<HTMLInputElement | null>(null); // the hidden file field that Load opens
 const tabs: MagmaTab[] = ['L1', 'L2', 'L3', 'Heatmap', 'Insights', 'Summary'];
 
@@ -51,10 +52,7 @@ const exportYaml = () => {
   magma.markAsSaved();
 };
 
-// Load a MaGMa YAML file. Its use cases replace the current use cases of the domains in the file; the other domains stay
-// as they are. A dialog asks for confirmation when current use cases will be replaced, and nothing changes
-// when the file cannot be read. Afterwards, a short message confirms it, or a dialog lists the use cases that were not
-// loaded and why, and the warnings.
+// Preview only domains with accepted rows. Ask before replacing existing work, then report any problems.
 const importYaml = async (event: Event) => {
   const fileInput = event.target as HTMLInputElement;
   const file = fileInput.files?.[0];
@@ -80,15 +78,14 @@ const importYaml = async (event: Event) => {
       text: `${(error as Error).message} Nothing was changed.`,
     });
 
-  let useCases: UseCaseFromFile[];
-  let domains: string[];
+  let prepared: ReturnType<typeof magma.prepareLoad>;
   try {
-    useCases = readMagmaFile(await readYamlFile(file));
-    domains = magmaFileDomains(useCases);
+    prepared = magma.prepareLoad(readMagmaFile(await readYamlFile(file)));
   } catch (error) {
     notLoaded(error);
     return;
   }
+  const { domains, result } = prepared;
 
   // Ask for confirmation when current use cases will be replaced.
   const currentCount = (domain: string) =>
@@ -100,10 +97,11 @@ const importYaml = async (event: Event) => {
       .map((domain) => `${DOMAIN_NAMES[domain]} (${currentCount(domain)} use cases)`)
       .join(' and ');
     const keptText = kept.length > 0 ? ` ${domainNames(kept)} will stay as they are.` : '';
-    const result = await Swal.fire({
+    const counts = result.failed.length ? `Accepted: ${result.imported}. Rejected: ${result.failed.length}. ` : '';
+    const confirmation = await Swal.fire({
       icon: 'warning',
       titleText: 'Replace the current use cases?',
-      text: `The file contains use cases for ${domainNames(domains)}. It replaces the current use cases of ${replacedText}.${keptText}`,
+      text: `${counts}Loading ${domainNames(domains)} will replace the current use cases of ${replacedText}.${keptText}`,
       showCancelButton: true,
       confirmButtonColor: '#d33',
       cancelButtonColor: 'green',
@@ -111,18 +109,12 @@ const importYaml = async (event: Event) => {
       cancelButtonText: 'No, cancel',
       reverseButtons: true,
     });
-    if (!result.isConfirmed) {
+    if (!confirmation.isConfirmed) {
       return;
     }
   }
 
-  let result: ImportResult;
-  try {
-    result = magma.loadUseCases(useCases);
-  } catch (error) {
-    notLoaded(error);
-    return;
-  }
+  magma.loadUseCases(prepared);
   const summary = importSummary(result);
   if (summary.problems) {
     Swal.fire({
@@ -178,8 +170,17 @@ const importYaml = async (event: Event) => {
       </button>
     </div>
     <!-- Real buttons, so Tab and Enter reach them; Load opens the hidden file field. -->
-    <input ref="fileInput" id="importYamlFile" type="file" @change="importYaml" style="display: none" />
-    <button type="button" class="load-button" @click="fileInput?.click()">Load MaGMa YAML</button>
+    <input
+      ref="fileInput"
+      id="importYamlFile"
+      :disabled="!tactics.dataLoaded"
+      type="file"
+      @change="importYaml"
+      style="display: none"
+    />
+    <button type="button" class="load-button" :disabled="!tactics.dataLoaded" @click="fileInput?.click()">
+      Load MaGMa YAML
+    </button>
     <button type="button" class="save-button" @click="exportYaml">Save MaGMa YAML</button>
   </div>
 </template>
@@ -305,7 +306,12 @@ const importYaml = async (event: Event) => {
   margin-left: 3px;
 }
 
-.load-button:hover,
+.load-button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.load-button:enabled:hover,
 .save-button:hover {
   background-color: var(--color-action-hover);
   color: rgb(255, 255, 255);

@@ -16,21 +16,11 @@ import { recalculateUseCases } from '@/domain/magma/calculations';
 import { isChildOf } from '@/domain/magma/hierarchy';
 import {
   visibilityFromTechnique,
-  type ImportResult,
   type TypedPercentage,
   type UseCase,
   type UseCaseFromFile,
 } from '@/domain/magma/useCase';
-import {
-  fillInDefaults,
-  findMultipleParents,
-  findParentCycles,
-  findUnknownParents,
-  findWrongLevelParents,
-  impactsTotal,
-  readAsMeant,
-  useCaseProblem,
-} from '@/domain/magma/validation';
+import { prepareImport } from '@/domain/magma/import';
 import { exportNumber, magmaFileDomains } from '@/io/magmaFile';
 import { SUPPORTED_DOMAINS } from '@/domain/domains';
 import type { MagmaTab, SheetLevel, SheetSort } from './magmaTabs';
@@ -72,7 +62,7 @@ export const magmaStore = defineStore('magma', {
     heatmapFilterValue: 0,
     heatmapSearchQuery: '' as string,
     heatmapOnlyWithUseCases: false, // the heatmap only shows the techniques with L3 use cases
-    savedUseCases: '[]', // what the user had entered at the last load or save, see hasUnsavedChanges
+    savedUseCases: {} as Record<string, string>, // last saved input per domain
     sheetSorts: {} as Partial<Record<SheetLevel, SheetSort | null>>, // the column each sheet is sorted by
     history: emptyHistory<string>(), // the undo history: copies of the use cases (as JSON) from before each change
   }),
@@ -104,10 +94,12 @@ export const magmaStore = defineStore('magma', {
         .slice()
         .sort((a, b) => order(a) - order(b) || a.id.localeCompare(b.id, 'en', { numeric: true }));
     },
-    // The IDs of the use cases in a domain.
-    getAllIds(state) {
+    // Never assign an automatic ID to an existing row or an unresolved parent reference.
+    reservedIds(state) {
       return (domain: string) =>
-        state.useCases.filter((useCase) => useCase.domain === domain).map((useCase) => useCase.id);
+        new Set(
+          state.useCases.filter((row) => row.domain === domain).flatMap((row) => [row.id, ...(row.parentIds ?? [])]),
+        );
     },
     // The children of a use case (see isChildOf in domain/magma/hierarchy.ts).
     getChildUseCases(state) {
@@ -143,17 +135,22 @@ export const magmaStore = defineStore('magma', {
   actions: {
     // Adds an empty use case on a level of a domain, with the next free number on that level as its ID (L3-7).
     addNewUseCase(level: number, domain: string) {
-      let maxSuffix = 0;
-      for (const useCase of this.useCasesOnLevel(level, domain)) {
-        const suffix = parseInt(useCase.id.split('-')[1] ?? '');
-        if (!isNaN(suffix)) {
-          maxSuffix = Math.max(maxSuffix, suffix);
-        }
+      const reserved = this.reservedIds(domain);
+      const prefix = `L${level}-`;
+      let next = 1;
+      for (const id of reserved) {
+        if (!id.startsWith(prefix)) continue;
+        const suffix = Number(id.slice(prefix.length));
+        if (Number.isSafeInteger(suffix) && suffix < Number.MAX_SAFE_INTEGER) next = Math.max(next, suffix + 1);
+      }
+      if (reserved.has(prefix + next)) {
+        next = 1;
+        while (reserved.has(prefix + next)) next++;
       }
       const useCase: UseCase = {
         domain,
         level,
-        id: `L${level}-${maxSuffix + 1}`,
+        id: prefix + next,
         name: '',
         description: '',
         attackTechniqueId: 'none',
@@ -178,36 +175,23 @@ export const magmaStore = defineStore('magma', {
       this.recalculateAll();
     },
 
-    // Adds a use case from a file, after checking it (see useCaseProblem in domain/magma/validation.ts; a problem is
-    // thrown) and filling in what it leaves out. An import recalculates once, after adding all use cases.
-    addExistingUseCase(useCase: UseCase, recalculate = true) {
-      const tactics = tacticsStore();
-      const problem = useCaseProblem(useCase, {
-        idTaken: (id, domain) => this.getUseCaseById(id, domain) !== undefined,
-        techniqueExists: (techniqueId, domain) => Object.hasOwn(tactics.domainTechniqueByIdMap(domain), techniqueId),
-      });
-      if (problem) {
-        throw new Error(problem);
-      }
-      fillInDefaults(useCase);
-      takeTechniqueVisibility(useCase);
-      useCase.uid = uuidv4();
-      this.useCases.push(useCase);
-      if (recalculate) {
-        this.recalculateAll();
-      }
-    },
-
     // Removes the use cases, and recalculates the values that depended on them once, also for a whole sheet. Their
     // child use cases are kept and lose their parent; the sheet says which (see useSheetDelete.ts).
     removeUseCasesByUid(uids: string[]) {
-      const known = new Set(this.useCases.map((useCase) => useCase.uid));
-      const unknown = uids.find((uid) => !known.has(uid));
-      if (unknown !== undefined) {
-        throw new Error(`No use case with uid "${unknown}" exists.`);
+      const byUid = new Map(this.useCases.map((row) => [row.uid, row]));
+      const removed = new Set<string>();
+      for (const uid of uids) {
+        const row = byUid.get(uid);
+        if (!row) throw new Error(`No use case with uid "${uid}" exists.`);
+        removed.add(`${row.domain}|${row.id}`);
       }
-      const removed = new Set(uids);
-      this.useCases = this.useCases.filter((useCase) => !removed.has(useCase.uid));
+      for (const uid of uids) byUid.delete(uid);
+      this.useCases = [...byUid.values()];
+      for (const row of this.useCases) {
+        if (!row.parentIds?.some((id) => removed.has(`${row.domain}|${id}`))) continue;
+        row.parentIds = row.parentIds.filter((id) => !removed.has(`${row.domain}|${id}`));
+        if (!row.parentIds.length) delete row.parentIds;
+      }
       this.recalculateAll();
     },
 
@@ -322,25 +306,36 @@ export const magmaStore = defineStore('magma', {
       this.recalculateAll();
     },
 
-    // Load the use cases of a MaGMa file (see readMagmaFile in io/magmaFile.ts): they replace the current use cases of the
-    // domains in the file, and the other domains stay as they are.
-    // When something unexpected goes wrong, the use cases stay as they were and the error is passed on, so the sheets
-    // can show it (SheetTabs.vue).
-    loadUseCases(useCases: UseCaseFromFile[]): ImportResult {
-      const before = this.useCases;
-      try {
-        const domains = magmaFileDomains(useCases);
-        this.useCases = this.useCases.filter((useCase) => useCase.permanent || !domains.includes(useCase.domain));
-        const result = this.importUseCases(useCases);
-        this.markAsSaved();
-        this.sheetSorts = {}; // a loaded file is shown in its own order
-        this.history = emptyHistory(); // a loaded file starts a new history
-        return result;
-      } catch (error) {
-        this.useCases = before;
-        this.recalculateAll();
-        throw error;
-      }
+    // Stage the replacement on copies, including IN and THR, so cancellation and failed validation leave no changes.
+    prepareLoad(records: UseCaseFromFile[]) {
+      const tactics = tacticsStore();
+      if (!tactics.dataLoaded) throw new Error('Wait for the ATT&CK catalog to load.');
+      const permanent = this.useCases.filter((row) => row.permanent);
+      const { added, result } = prepareImport(
+        records,
+        permanent,
+        (id, domain) => tactics.techniquesByDomain.get(domain)?.has(id) ?? false,
+      );
+      const domains = magmaFileDomains(added);
+      const defaults = permanent.filter((row) => domains.includes(row.domain)).map((row) => ({ ...row }));
+      added.forEach(takeTechniqueVisibility);
+      const rows = [...defaults, ...added];
+      recalculateUseCases(rows);
+      return { domains, rows, result };
+    },
+
+    loadUseCases({ domains, rows }: { domains: string[]; rows: UseCase[] }) {
+      if (!domains.length) return;
+      this.useCases = [...this.useCases.filter((row) => !domains.includes(row.domain)), ...rows];
+      this.markAsSaved(domains);
+      this.sheetSorts = {};
+      const kept = (step: Step<string>) => !domains.includes(step.place.domain);
+      this.history = { undo: this.history.undo.filter(kept), redo: this.history.redo.filter(kept), group: null };
+    },
+
+    // Each edit affects just one domain. Undo must leave later imports into other domains intact.
+    snapshot(domain: string) {
+      return JSON.stringify(this.useCases.filter((row) => row.domain === domain));
     },
 
     // Undo and redo (see undoHistory.ts). The sheets call recordStep before each change, with a description of it and, for
@@ -351,7 +346,7 @@ export const magmaStore = defineStore('magma', {
         return;
       }
       const place: Place = { tab: this.activeTab, domain: tacticsStore().domain };
-      this.history = recordStep(this.history, { state: JSON.stringify(this.useCases), description, place }, group);
+      this.history = recordStep(this.history, { state: this.snapshot(place.domain), description, place }, group);
     },
 
     endStepGroup() {
@@ -359,14 +354,14 @@ export const magmaStore = defineStore('magma', {
     },
 
     undo() {
-      const result = undoStep(this.history, JSON.stringify(this.useCases));
+      const result = undoStep(this.history, this.snapshot);
       if (result) {
         this.restoreStep(result);
       }
     },
 
     redo() {
-      const result = redoStep(this.history, JSON.stringify(this.useCases));
+      const result = redoStep(this.history, this.snapshot);
       if (result) {
         this.restoreStep(result);
       }
@@ -376,7 +371,7 @@ export const magmaStore = defineStore('magma', {
     // that is loaded now, recalculates, and shows the sheet and domain of the step.
     restoreStep({ step, history }: { step: Step<string>; history: History<string> }) {
       this.history = history;
-      this.useCases = JSON.parse(step.state);
+      this.useCases = [...this.useCases.filter((row) => row.domain !== step.place.domain), ...JSON.parse(step.state)];
       this.refreshTechniqueVisibilities();
       this.activeTab = step.place.tab;
       tacticsStore().setDomain(step.place.domain);
@@ -384,10 +379,10 @@ export const magmaStore = defineStore('magma', {
 
     // What the user entered, without what PRISMA calculates (such as a visibility taken from the DeTT&CT file, weights
     // and the values of L1 and L2), so that loading another DeTT&CT file does not count as an unsaved change.
-    userInput() {
+    userInput(domain: string) {
       return JSON.stringify(
         this.domainSortedUseCases
-          .filter((useCase) => !useCase.permanent)
+          .filter((useCase) => !useCase.permanent && useCase.domain === domain)
           .map((useCase) => {
             const visibilityEntered = useCase.level === 3 && !visibilityFromTechnique(useCase);
             return {
@@ -412,88 +407,13 @@ export const magmaStore = defineStore('magma', {
     },
 
     // Remember what the user had entered at a load or save, so the page can warn before closing with unsaved changes.
-    markAsSaved() {
-      this.savedUseCases = this.userInput();
+    markAsSaved(domains = SUPPORTED_DOMAINS) {
+      for (const domain of domains) this.savedUseCases[domain] = this.userInput(domain);
     },
 
     // Whether the user changed the use cases since the last load or save (or, before that, added any).
     hasUnsavedChanges() {
-      return this.userInput() !== this.savedUseCases;
-    },
-
-    // Add use cases from a MaGMa file (see readMagmaFile in io/magmaFile.ts) to the current use cases. Use cases that cannot
-    // be added are skipped; the result says why (see importSummary in io/magmaFile.ts).
-    importUseCases(useCasesFromFile: UseCaseFromFile[]): ImportResult {
-      // Each use case is checked when it is added (addExistingUseCase); until then, its fields are taken as they are.
-      const useCases = useCasesFromFile as UseCase[];
-      useCases.forEach(readAsMeant);
-      const failed: string[] = [];
-      const added: UseCase[] = [];
-      // Impacts that are not filled in yet (as in the Excel template) are not warned about; their cells are red anyway.
-      const impactsFilledIn = (useCase: UseCase) =>
-        [useCase.inImpact, useCase.thrImpact, useCase.outImpact].some(
-          (impact) => impact !== undefined && impact !== null && impact !== '',
-        );
-      let imported = 0;
-
-      // Use cases that are their own (indirect) parent cannot be calculated, so they are not imported.
-      const parentCycles = findParentCycles(useCases.filter((useCase) => !useCase.permanent));
-
-      // Iterate over each use case and try to add it.
-      useCases.forEach((useCase) => {
-        // IN and THR are always there in every domain (a file saved by PRISMA has them too); only they are permanent.
-        if (useCase.permanent) {
-          if (useCase.level !== 1 || (useCase.id !== 'IN' && useCase.id !== 'THR')) {
-            failed.push(
-              `Use case "${useCase.id}" in domain "${useCase.domain}" is marked permanent, which only IN and THR are.`,
-            );
-          }
-          return;
-        }
-        try {
-          const cycle = parentCycles.get(useCase);
-          if (cycle) {
-            throw new Error(
-              `Use case "${useCase.id}" in domain "${useCase.domain}" is its own (indirect) parent: ${cycle.join(' → ')}.`,
-            );
-          }
-          this.addExistingUseCase(useCase, false);
-          added.push(useCase);
-          imported++;
-        } catch (error) {
-          failed.push((error as Error).message);
-        }
-      });
-
-      // Recalculate all use cases once, now that the whole file has been added.
-      this.recalculateAll();
-
-      // Use cases with a parent ID that does not exist, with a parent on the wrong level, with impacts that do not add up
-      // to 100, or with more than one parent, are imported, but listed as a warning (probably a typo, e.g. a comma in the
-      // parent column of the Excel file).
-      const warnings = [
-        ...findUnknownParents(this.useCases).map(
-          ({ useCase, parentId }) =>
-            `Use case "${useCase.id}" in domain "${useCase.domain}" has parent "${parentId}", which does not exist.`,
-        ),
-        ...findWrongLevelParents(this.useCases).map(({ useCase, parent }) =>
-          useCase.level === 1
-            ? `Use case "${useCase.id}" in domain "${useCase.domain}" has parent "${parent.id}", while a level 1 use case has no parent; it does not count for "${parent.id}".`
-            : `Use case "${useCase.id}" in domain "${useCase.domain}" has parent "${parent.id}" on level ${parent.level}, while its parent should be on level ${useCase.level - 1}; it does not count for "${parent.id}".`,
-        ),
-        ...added
-          .filter((useCase) => useCase.level === 1 && impactsFilledIn(useCase) && impactsTotal(useCase) !== 100)
-          .map(
-            (useCase) =>
-              `Use case "${useCase.id}" in domain "${useCase.domain}" has IN, THROUGH and OUT impacts that add up to ${impactsTotal(useCase)}%, not 100%.`,
-          ),
-        ...findMultipleParents(this.useCases.filter((useCase) => !useCase.permanent)).map(
-          ({ useCase, parentIds }) =>
-            `Use case "${useCase.id}" in domain "${useCase.domain}" has ${parentIds.length} parents (${parentIds.join(', ')}); PRISMA expects one parent per use case, and counts it under each of them.`,
-        ),
-      ];
-
-      return { imported, failed, warnings };
+      return SUPPORTED_DOMAINS.some((domain) => this.userInput(domain) !== (this.savedUseCases[domain] ?? '[]'));
     },
 
     // The permanent IN and THR use cases of every domain: the cumulative IN and THROUGH risk, which amplify the business

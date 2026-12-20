@@ -1,6 +1,7 @@
 """Tests for the MaGMa Excel converter (convert_magma_excel.py), with the MaGMa template from templates/."""
 from pathlib import Path
 
+from openpyxl import load_workbook
 import pandas as pd
 import pytest
 
@@ -21,6 +22,22 @@ def test_the_template_gives_the_example_file(tmp_path):
     output = tmp_path / 'template.yaml'
     magma_excel.convert(TEMPLATE, output, DOMAIN)
     assert output.read_text() == (ROOT / 'examples' / 'magma' / 'template.yaml').read_text()
+
+
+def test_native_excel_errors_stop_conversion_before_values_are_lost(tmp_path):
+    book = load_workbook(TEMPLATE)
+    sheet = book['L3 UC']
+    sheet['E3'], sheet['I3'], sheet['P3'] = '#N/A', '#REF!', '#DIV/0!'
+    source = tmp_path / 'errors.xlsx'
+    book.save(source)
+    output = tmp_path / 'previous.yaml'
+    output.write_text('existing data')
+
+    with pytest.raises(ValueError, match='L3 UC') as error:
+        magma_excel.convert(source, output, DOMAIN)
+    for address in ('E3', 'I3', 'P3'):
+        assert f'{address} contains the Excel error {sheet[address].value}' in str(error.value)
+    assert output.read_text() == 'existing data'
 
 
 def test_all_business_risks_are_converted_with_their_weights(sheets):

@@ -39,7 +39,7 @@ export function readAsMeant(useCase: { id?: unknown; parentIds?: unknown }): voi
   } else if (typeof parents === 'string' || typeof parents === 'number') {
     useCase.parentIds = [asText(parents)];
   } else if (Array.isArray(parents)) {
-    useCase.parentIds = parents.map(asText);
+    useCase.parentIds = [...new Set(parents.map(asText))];
   }
 }
 
@@ -125,6 +125,11 @@ export function useCaseProblem(useCase: UseCase, { idTaken, techniqueExists }: U
   if (level !== 1 && level !== 2 && level !== 3) {
     return `Use case level is incorrect. ${asText()}`;
   }
+  for (const field of ['name', 'description', 'dataSource', 'attackTechniqueId'] as const) {
+    if (useCase[field] != null && typeof useCase[field] !== 'string') {
+      return `Use case "${id}" in domain "${domain}" requires text for ${field}.`;
+    }
+  }
   for (const field of TYPED_PERCENTAGES) {
     const value = useCase[field];
     const problem = Number.isNaN(value) ? null : percentageProblem(value);
@@ -153,6 +158,8 @@ export function fillInDefaults(useCase: UseCase): void {
       delete useCase[field];
     }
   }
+  useCase.name ??= '';
+  useCase.description ??= '';
   useCase.visibilityFromAttackTechniqueOverride ||= false;
   useCase.attackTechniqueId ||= 'none';
 }

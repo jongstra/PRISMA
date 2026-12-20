@@ -30,7 +30,9 @@ data_sources:
 
 ## The MaGMa file
 
-A YAML list of use cases. **Save MaGMa YAML** writes all domains. **Load MaGMa YAML** replaces the use cases of the domains in the file, and keeps the other domains.
+A YAML list of use cases. **Save MaGMa YAML** writes all domains. **Load MaGMa YAML** waits for the ATT&CK catalog so it can check technique IDs. If the catalog fails to load, use **Retry** to keep your current work.
+
+PRISMA replaces only domains with at least one accepted row. Before replacing existing work, it asks for confirmation and shows the accepted and rejected counts for a partial import. Other domains keep their rows, undo history and unsaved changes. If every row fails, nothing changes.
 
 ```yaml
 - domain: enterprise-attack
@@ -61,7 +63,7 @@ A YAML list of use cases. **Save MaGMa YAML** writes all domains. **Load MaGMa Y
 | `domain` | All | `enterprise-attack`, `mobile-attack` or `ics-attack` (required) |
 | `level` | All | 1, 2 or 3 (required) |
 | `id` | All | Unique within the domain (required); a number such as `123` is read as text. Put quotes around an ID such as `'007'` or `'1.10'`: YAML reads those as the numbers 7 and 1.1 |
-| `name`, `description` | All | Text |
+| `name`, `description` | All | Optional text. Missing values become empty strings. |
 | `parentIds` | 2, 3 | The ID of the use case one level up, as a list (one ID without the brackets also works). No parent: leave it out, or `[none]` |
 | `inImpact`, `thrImpact`, `outImpact` | 1 | The share of an attack in the IN, THROUGH and OUT phase: 0 to 100, together 100 |
 | `attackTechniqueId` | 3 | A technique or sub-technique ID of the domain, or `none` |
@@ -74,7 +76,8 @@ A YAML list of use cases. **Save MaGMa YAML** writes all domains. **Load MaGMa Y
 - First, the whole file is checked: it must be valid YAML, a list of use cases, and contain use cases for at least one supported domain. Otherwise nothing changes.
 - A use case with a problem is skipped and listed in the summary: for example a missing or duplicate ID, an ID with a space or a comma or the ID `none` (as in the sheets; spaces around an ID are left out), an unknown domain, level or technique, a percentage that is not a plain number from 0 to 100, a use case that is its own (indirect) parent, or a use case of your own marked `permanent`.
 - A parent ID that does not exist, a parent that is not on the level above (it does not count the use case in its scores), more than one parent, or impacts that are filled in but do not add up to 100, is loaded with a warning.
-- The permanent IN and THR use cases are skipped: PRISMA always has them.
+- Repeated parent IDs count once. Deleting a parent removes its links from children in that domain. Undo restores those links. Automatically generated IDs skip existing IDs and unresolved parent references.
+- PRISMA supplies the permanent IN and THR use cases and skips them in the file.
 - PRISMA calculates the scores of L1 and L2, the `weight` and the risk itself. **Save MaGMa YAML** also writes the scores and the `weight` (and `impact`, the same as `weight`), for information only; the risk is not saved.
 - An empty percentage counts as 0%. A `.nan` from an older version of PRISMA counts as empty.
 
@@ -92,6 +95,6 @@ A YAML list of use cases. **Save MaGMa YAML** writes all domains. **Load MaGMa Y
 
 - Fractions (0.95) become percentages (95). An L3 rule with a visibility other than 0 gets `visibilityFromAttackTechniqueOverride: true`.
 - A rule with several techniques ("T1059, T1105") becomes one use case per technique, with A, B, … added to its ID and name. Each of them counts in the average of its L2, so the rule counts once per technique, while the template counts it once ([calculations](calculations.md#2-magma-scores)).
-- Empty rows, the template's example row (text in square brackets) and the IN and THR rows of the L1 sheet are skipped. An L2 or L3 row without an ID, or with an Excel error such as `#N/A`, stops the conversion, with a list of those rows.
+- Empty rows, the template's example row (text in square brackets) and the IN and THR rows of the L1 sheet are skipped. An L2 or L3 row without an ID stops the conversion. Excel errors such as `#N/A` in imported columns on any of the three sheets stop conversion and report the sheet and cell address. The converter reads `.xlsx` workbooks.
 
 **A list of detection rules** is converted by `tools/convert_manual_excel.py`: a CSV file (separated by `;`) or an Excel file with the columns `displayName`, `Implementation` (a fraction) and `techniques` (a list, such as `['T1059', 'T1105']`). Each rule becomes an L3 use case without a parent, with the IDs UC1, UC2, …, split per technique as above. An empty `Implementation` stays empty (0%). A row without a name, with an `Implementation` that is not a fraction from 0 to 1, or with techniques that are not such a list stops the conversion, with a list of those rows.

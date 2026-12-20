@@ -520,6 +520,77 @@ test('a change in a sheet can be undone and redone, with the keyboard and the bu
   await expect(name).toHaveValue(before);
 });
 
+test('MaGMa waits for the catalog and imports all demo rules after a retry', async ({ page }) => {
+  let failRequest!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    failRequest = resolve;
+  });
+  await page.route(
+    '**/tactics_and_techniques_by_domain.json',
+    async (route) => {
+      await pending;
+      await route.fulfill({ json: {} });
+    },
+    { times: 1 },
+  );
+  await page.goto('/magma');
+  const load = page.getByRole('button', { name: 'Load MaGMa YAML' });
+  await expect(load).toBeDisabled();
+  failRequest();
+  await expect(page.getByRole('alert')).toContainText('Could not load');
+  await expect(load).toBeDisabled();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(load).toBeEnabled();
+  await loadMagmaFile(page, `${EXAMPLES}/magma/demo.yaml`);
+  const saved: FileUseCase[] = parse(await saveMagmaFile(page));
+  expect(saved.filter((row) => !row.permanent)).toHaveLength(83);
+  expect(saved.filter((row) => row.level === 3)).toHaveLength(62);
+});
+
+test('loading Mobile preserves the warning for unsaved Enterprise edits until export', async ({ page }) => {
+  await openApp(page);
+  await openPage(page, 'MaGMa');
+  await page.getByRole('button', { name: '+ Add use case' }).click();
+  await loadMagmaFile(page, {
+    name: 'mobile.yaml',
+    mimeType: 'text/yaml',
+    buffer: Buffer.from('- {domain: mobile-attack, level: 3, id: M}'),
+  });
+  const warns = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await warns()).toBe(true);
+  await saveMagmaFile(page);
+  expect(await warns()).toBe(false);
+});
+
+test('a bulk assignment to an unnamed parent opens again with every link intact', async ({ page }) => {
+  await openApp(page);
+  await openPage(page, 'MaGMa');
+  const domain = 'enterprise-attack';
+  const rules = Array.from({ length: 101 }, (_, i) => ({ domain, level: 3, id: `R-${i}` }));
+  const asFile = (text: string) => ({ name: 'bulk.yaml', mimeType: 'text/yaml', buffer: Buffer.from(text) });
+  await loadMagmaFile(page, asFile(stringify([{ domain, level: 2, id: 'P' }, ...rules])));
+  await openTab(page, 'L3');
+  const cells = page.locator('td[data-cell$=":parentIds"]');
+  await cells.first().click();
+  await page.keyboard.press('Escape');
+  await cells.first().locator('button').first().focus();
+  await page.keyboard.down('Shift');
+  for (let i = 1; i < rules.length; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.up('Shift');
+  await expect(page.locator('td.cell-selected')).toHaveCount(rules.length);
+  await page.keyboard.press('p');
+  await expect(page.getByRole('option').first()).toContainText('P');
+  await page.keyboard.press('Enter');
+  const saved = await saveMagmaFile(page);
+  await openApp(page);
+  await openPage(page, 'MaGMa');
+  await loadMagmaFile(page, asFile(saved));
+  const reopened: FileUseCase[] = parse(await saveMagmaFile(page));
+  expect(reopened.filter((row) => row.level === 3).map((row) => [row.id, row.parentIds])).toEqual(
+    rules.map((row) => [row.id, ['P']]),
+  );
+});
+
 // A MaGMa file with 20 L1 and 40 L2 use cases and this many L3 rules under them, each at 50% visibility,
 // implementation and effectiveness (a weight of 12.50).
 function bigMagmaFile(rules: number) {

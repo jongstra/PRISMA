@@ -7,40 +7,52 @@ Add --domain mobile-attack or --domain ics-attack for another ATT&CK domain (the
 """
 import argparse
 import sys
-import math
 
 import pandas as pd
 
 from common import int_to_letter, save_to_yaml
 
 
+# Ignore calculated columns that PRISMA does not import, such as the Excel risk score.
+INPUT_COLUMNS = {
+    'L1 UC': {'L1 Use Case Identifier', 'Use Case Name', 'Description',
+              'Cumulative IN weight', 'Cumulative THROUGH weight', 'OUT weight'},
+    'L2 UC': {'L1 Use Case Identifier', 'L2 Use Case Identifier', 'Use Case Name', 'Use Case Description'},
+    'L3 UC': {'Rule Identifier', 'Technical Use Case Name', 'Use Case Description', 'L2 Use Case Identifier',
+              'ATT&CK techniques', 'Visibility %', 'Implementation %', 'Effectiveness %', 'Log source type'},
+}
+EXCEL_ERRORS = {'#N/A', '#REF!', '#VALUE!', '#NAME?', '#DIV/0!', '#NUM!', '#NULL!'}
+
+
 def load_data(file_path):
-    """
-    Load data from an XLSX file.
-    
-    Args:
-        file_path (str): The path to the input file.
-        
-    Returns:
-        pd.DataFrame: The loaded data as a DataFrame.
-    """
-    if str(file_path).endswith('.xlsx') or str(file_path).endswith('.xls'):
-        return pd.read_excel(file_path, sheet_name=['L1 UC', 'L2 UC', 'L3 UC'])
-    else:
-        raise ValueError("Unsupported file format. Please provide a CSV or XLSX file.")
+    """Check Excel errors before pandas turns them into indistinguishable blank cells."""
+    if not str(file_path).lower().endswith('.xlsx'):
+        raise ValueError('Please save the MaGMa template as an XLSX file.')
+
+    with pd.ExcelFile(file_path, engine='openpyxl') as workbook:
+        for name, columns in INPUT_COLUMNS.items():
+            rows = workbook.book[name].iter_rows()
+            # L1 has a title row above the column labels.
+            header = next((row for row in rows if any(cell.value in columns for cell in row)), None)
+            if header is None:
+                raise ValueError(f"No MaGMa column headings found in sheet '{name}'.")
+            inputs = [i for i, cell in enumerate(header) if ' '.join(str(cell.value).split()) in columns]
+            problems = []
+            for row in rows:
+                for i in inputs:
+                    cell = row[i]
+                    if cell.data_type == 'e' or cell.value in EXCEL_ERRORS:
+                        problems.append(f'{cell.coordinate} contains the Excel error {cell.value}')
+            raise_for_problems(name, problems)
+        return pd.read_excel(workbook, sheet_name=list(INPUT_COLUMNS))
 
 
-# Helper functions to handle nan values.
-def replace_nan_with_zero(value):
-    return value if not math.isnan(value) else 0
+def text_cell(value):
+    return '' if pd.isnull(value) else str(value)
 
-# Helper function to handle nan values.
-def replace_nan_with_empty_string(value):
-    return value if not str(value) == 'nan' else ''
 
-# Helper function to read a text cell: an empty cell gives '', and spaces around the text are removed.
 def clean_text(value):
-    return '' if pd.isnull(value) else str(value).strip()
+    return text_cell(value).strip()
 
 # Helper function to read a comma-separated list of identifiers, such as "T1059, T1105".
 def split_ids(value):
@@ -49,9 +61,6 @@ def split_ids(value):
 # Helper function to turn a fraction from Excel (0.95) into a percentage (95), or None for an empty cell.
 def fraction_to_percentage(value):
     return None if pd.isnull(value) else round(float(value) * 100, 2)
-
-# Error values that an Excel formula can give instead of a value. (pandas already reads #N/A as an empty cell.)
-EXCEL_ERRORS = {'#N/A', '#REF!', '#VALUE!', '#NAME?', '#DIV/0!', '#NUM!', '#NULL!'}
 
 # Helper function that describes why a row cannot be converted, or returns None when it can.
 def row_problem(id, other_ids):
@@ -102,7 +111,7 @@ def process_data_L1(df, domain):
             'level': 1,
             'name': clean_text(row['Use Case Name']),
             'id': id,
-            'description': replace_nan_with_empty_string(row['Description']),
+            'description': text_cell(row['Description']),
         }
 
         # Add the IN/THROUGH/OUT weights as impacts (in %). Empty weights stay empty: not every organisation uses every business risk.
@@ -135,7 +144,7 @@ def process_data_L2(df, domain):
     for index, row in df.iterrows():
         name = clean_text(row['Use Case Name'])
         id = clean_text(row['L2 Use Case Identifier'])
-        description = replace_nan_with_empty_string(row['Use Case Description'])
+        description = text_cell(row['Use Case Description'])
         parents = split_ids(row['L1 Use Case Identifier'])
 
         # Skip empty rows, and collect the rows that cannot be converted (index + 2 is the row number in Excel).
@@ -181,10 +190,10 @@ def process_data_L3(df, domain):
     for index, row in df.iterrows():
         name_base = clean_text(row['Technical Use Case Name'])
         id_base = clean_text(row['Rule Identifier'])
-        description = replace_nan_with_empty_string(row['Use Case Description'])
-        implementation = round(replace_nan_with_zero(row['Implementation %']) * 100, 2)
-        effectiveness = round(replace_nan_with_zero(row['Effectiveness %']) * 100, 2)
-        visibility = round(replace_nan_with_zero(row['Visibility %']) * 100, 2)
+        description = text_cell(row['Use Case Description'])
+        implementation = fraction_to_percentage(row['Implementation %']) or 0
+        effectiveness = fraction_to_percentage(row['Effectiveness %']) or 0
+        visibility = fraction_to_percentage(row['Visibility %']) or 0
         override = visibility != 0  # Set override to True when visibility is not 0 (otherwise set to False).
         parents = split_ids(row['L2 Use Case Identifier'])
         techniques = split_ids(row['ATT&CK techniques'])
