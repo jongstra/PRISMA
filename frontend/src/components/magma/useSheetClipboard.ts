@@ -115,8 +115,16 @@ export function useSheetClipboard(
   // it. The pasted cells are selected.
   const pasteBlock = (start: UseCase, startColumn: UseCaseColumn, cells: string[][], internal: boolean) => {
     const sheetColumns = grid.columns.value.slice(grid.columns.value.indexOf(startColumn));
+    // Older PRISMA spreadsheets included % on scores and called the child counts “L2/L3 UC Related”.
     const isTitleRow = (row: string[]) =>
-      row.every((text, index) => text.trim().toLowerCase() === sheetColumns[index]?.title.toLowerCase());
+      row.every((text, index) => {
+        const column = sheetColumns[index];
+        if (!column) return false;
+        let title = text.trim().toLowerCase();
+        if (column.kind === 'percentage' || column.kind === 'calculated') title = title.replace(/\s*%$/, '');
+        if (column.kind === 'count') title = title.replace(/ uc related$/, ' ucs');
+        return title === column.title.toLowerCase();
+      });
     const body = !internal && cells.length > 1 && isTitleRow(cells[0]!) ? cells.slice(1) : cells;
     const pastedColumns = sheetColumns.slice(0, Math.max(...body.map((row) => row.length)));
     const tab = grid.sheet.value;

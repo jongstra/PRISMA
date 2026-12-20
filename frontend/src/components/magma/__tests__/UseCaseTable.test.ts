@@ -819,6 +819,17 @@ describe('UseCaseTable: pasting from a spreadsheet', () => {
     table.unmount();
   });
 
+  it('skips the older spreadsheet headings with units and child counts', async () => {
+    const { cell, magma, table } = await showTable('L2', true);
+    paste(
+      cell(0, 'ID').find('textarea').element,
+      'ID\tUse Case Name\tDescription\tParent Use Case\tL3 UC Related\tVisibility %\tImplementation %\tEffectiveness %\tWeight %\tPotential %\n' +
+        'S-L2-1\tCommand and control\tUnusual traffic\tTHR\t\t\t\t\t\t\n',
+    );
+    expect(magma.useCasesOnLevel(2, domain).map((row) => row.id)).toEqual(['S-L2-1']);
+    table.unmount();
+  });
+
   it('a rejected new row cannot reserve a pasted ID', async () => {
     const { cell, magma, table } = await showTable('L3', true);
     magma.renameUseCase(magma.useCasesOnLevel(3, domain)[0]!.uid, 'A');
