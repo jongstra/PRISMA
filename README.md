@@ -10,11 +10,13 @@
 
 PRISMA shows which business risks, such as ransomware, your security monitoring covers least, and where there is most room to improve. It calculates this from two things your security team maintains: the log data you collect, described with [DeTT&CT](https://github.com/rabobank-cdc/DeTTECT) (an open-source method to score log sources), and your detection rules, which you build and score in PRISMA following the [MaGMa use case framework 2.0](docs/MaGMa%202.0%20functional%20documentation%20EN.pdf) (a method that links detection rules to business risks). Both are mapped onto MITRE ATT&CK®, the standard catalogue of attack techniques. PRISMA is open source and runs locally in your browser: no backend, no account, and your files stay on your computer.
 
+**[Try the live demo](https://prisma.mindmatter.nl/)** with sample data already loaded. Open **MaGMa → Summary** to see which risks your monitoring covers least.
+
 **[PRISMA v1.0.0](CHANGELOG.md)** is the first stable release. [Run it locally](#installation-instructions) or [host it on your own web server](frontend/README.md#hosting-prisma).
 
 https://github.com/user-attachments/assets/b14a9f3e-77bb-4f7e-8fd6-b3a10218e469
 
-*The original demo shows an earlier build. The browser tab shows the version you are running.*
+*The video shows an earlier build. The browser tab shows the version you are running.*
 
 ## What you get
 
@@ -77,7 +79,7 @@ Reloading clears your work. Click **Save MaGMa YAML**, check Downloads for the l
 
 - PRISMA is a static web page: there is no backend, no account and no database. `npm run dev` only serves the page to your own computer.
 - The files you load are read in your browser and are not sent anywhere. The only request the app makes is to its own address, for the ATT&CK catalog.
-- The browser stores nothing: no cookies and no local storage. Reloading the page clears your work; keep it with **Save MaGMa YAML**.
+- The standard build uses no cookies or local storage. The [live demo](https://prisma.mindmatter.nl/) uses local storage only to remember when you turn off **Demo mode**. Reloading clears your work in either version. Keep it with **Save MaGMa YAML**.
 - PRISMA does not connect to your SIEM, EDR or CMDB.
 
 Your two files describe where your detection is weak. Store and share them as sensitive information.
