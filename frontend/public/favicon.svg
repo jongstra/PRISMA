@@ -1,5 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- PRISMA: a white P on the dark purple of the selected navigation buttons. -->
-  <rect width="32" height="32" rx="6" fill="rgb(57, 55, 139)"/>
-  <path fill="white" fill-rule="evenodd" d="M10 7H17.5A5.5 5.5 0 0 1 17.5 18H15V25H10ZM15 11V14H17A1.5 1.5 0 0 0 17 11Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>PRISMA</title>
+  <!-- A bevelled glass prism splits white light. The colours run on over the ivory frame, paler where they pass the bevel. -->
+  <style>
+    /* At browser tab size: a dark outer edge that shows on white, no inner edge and full colours. */
+    @media (max-width: 32px) {
+      #prisma-edge { fill: #2c2a74; stroke: #2c2a74; stroke-width: 32px; }
+      #prisma-frame, #prisma-over path { stroke-width: 24px; }
+      #prisma-rim { stroke-width: 8px; }
+      #prisma-lit { clip-path: none; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="prisma-ivory" gradientUnits="userSpaceOnUse" x1="50" y1="8" x2="72" y2="120">
+      <stop stop-color="#fffaf0"/><stop offset=".43" stop-color="#f0e8da"/><stop offset="1" stop-color="#cfc5b5"/>
+    </linearGradient>
+    <linearGradient id="prisma-purple" gradientUnits="userSpaceOnUse" x1="52" y1="24" x2="76" y2="108">
+      <stop stop-color="#6a66cc"/><stop offset="1" stop-color="#312e80"/>
+    </linearGradient>
+    <clipPath id="prisma-floor"><path d="M64 42 94 93H34Z"/></clipPath>
+    <mask id="prisma-over"><path d="M64 23 112 104H16Z" fill="#fff" stroke="#fff" stroke-width="23" stroke-linejoin="round"/></mask>
+    <mask id="prisma-glass"><path d="M64 31 105 100H23Z" fill="#fff" stroke="#fff" stroke-width="8" stroke-linejoin="round"/></mask>
+  </defs>
+  <path id="prisma-edge" d="M64 23 112 104H16Z" fill="#54545a" stroke="#54545a" stroke-width="29" stroke-linejoin="round"/>
+  <path id="prisma-frame" d="M64 23 112 104H16Z" fill="url(#prisma-ivory)" stroke="url(#prisma-ivory)" stroke-width="23" stroke-linejoin="round"/>
+  <path id="prisma-rim" d="M64 31 105 100H23Z" fill="#1b1950" stroke="#1b1950" stroke-width="14" stroke-linejoin="round"/>
+  <path id="prisma-face" d="M64 31 105 100H23Z" fill="url(#prisma-purple)" stroke="url(#prisma-purple)" stroke-width="8" stroke-linejoin="round"/>
+  <!-- The bevel: lit on the left, in shadow on the right and below. -->
+  <g mask="url(#prisma-glass)">
+    <path d="M64 23V42L34 93 16 104 0 110V0Z" fill="#a39df0" opacity=".6"/>
+    <path d="M64 23V42L94 93 112 104 128 110V0Z" fill="#1b1950" opacity=".12"/>
+    <path d="M16 104 34 93H94L112 104 128 120H0Z" fill="#1b1950" opacity=".6"/>
+  </g>
+  <!-- Each ray reaches a little under the next one, so no dark line shows between them. -->
+  <g mask="url(#prisma-over)">
+    <path d="M52 60.5 130 31.5V59.8L49.3 64.4Z" fill="#ff8a63"/>
+    <path d="M49.5 64 130 59V79.8L47.3 68.4Z" fill="#ffeab8"/>
+    <path d="M47.5 68 130 79V94.5L45 71.5Z" fill="#86ddd1"/>
+    <g id="prisma-lit" clip-path="url(#prisma-floor)">
+      <path d="M52 60.5 130 31.5V59.8L49.3 64.4Z" fill="#f45a32"/>
+      <path d="M49.5 64 130 59V79.8L47.3 68.4Z" fill="#ffd98a"/>
+      <path d="M47.5 68 130 79V94.5L45 71.5Z" fill="#4fc3b5"/>
+    </g>
+  </g>
+  <path d="M0 80 53.5 60 46.5 72 0 89.5Z" fill="#fffef9" mask="url(#prisma-glass)"/>
 </svg>
